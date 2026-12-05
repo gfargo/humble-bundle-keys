@@ -49,6 +49,11 @@ from humble_bundle_keys.models import ExtractStats, GameKey
 
 KEYS_URL = "https://www.humblebundle.com/home/keys"
 
+
+def _redirected_to_library(url: str) -> bool:
+    """True when /home/keys landed on the redesigned /home/library instead."""
+    return "/home/library" in (url or "") and "/home/keys" not in (url or "")
+
 # Heuristics: a key looks like 5-25 alphanumeric chars with optional dashes,
 # at least 8 chars total, and must contain at least one digit OR have the
 # tell-tale XXXXX-XXXXX-XXXXX shape Steam/Origin/etc. use.
@@ -214,6 +219,16 @@ class KeysScraper:
 
         log.info("Loading %s", KEYS_URL)
         self.page.goto(KEYS_URL, wait_until="domcontentloaded")
+        if _redirected_to_library(self.page.url):
+            # Humble's November 2026 redesign removed the keys table; waiting
+            # for its selectors would only burn ~20 seconds.
+            log.warning(
+                "The old keys page now redirects to %s (Humble's redesigned site), "
+                "so there is nothing for the DOM scraper to read. "
+                "Use --scraper library (or the default, auto).",
+                self.page.url,
+            )
+            return results, self.stats
         self._dismiss_cookie_banners()
         self._uncheck_hide_redeemed()
         self._wait_for_table()

@@ -699,6 +699,15 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = _build_parser()
     args = parser.parse_args(argv)
+    if args.membership_only is not None:
+        from humble_bundle_keys.nextjs_choice import slug_to_display
+
+        # Check before logging in or scraping, not minutes into the run.
+        if slug_to_display(args.membership_only.strip("/")) is None:
+            parser.error(
+                f"--membership-only {args.membership_only!r} is not a month like "
+                "'may-2025' (month name, hyphen, four-digit year)."
+            )
     log_file = _setup_logging(
         args.verbose,
         log_file=args.log_file,

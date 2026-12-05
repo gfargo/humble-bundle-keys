@@ -160,3 +160,32 @@ def test_library_rows_mark_expired_unrevealed_keys():
     assert set(rows) == {"Revealed", "Lapsed", "Store game"}
     assert rows["Lapsed"].key_status == EXPIRED
     assert rows["Revealed"].key_status == ""  # the exporter fills it in
+
+
+@pytest.mark.parametrize("slug", ["may2025", "smarch-2025", "2025-05", "may-25"])
+def test_bad_month_slug_is_rejected_before_login(slug, capsys, monkeypatch):
+    from humble_bundle_keys import cli
+
+    def no_browser(*args, **kwargs):  # pragma: no cover - must not be reached
+        raise AssertionError("started a browser for a bad slug")
+
+    monkeypatch.setattr(cli, "sync_playwright", no_browser)
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--browser-claim", "--membership-only", slug])
+    assert exc.value.code == 2
+    assert "is not a month like 'may-2025'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("slug", ["may-2025", "/december-2019/", "April-2018"])
+def test_good_month_slug_passes_the_early_check(slug):
+    from humble_bundle_keys.nextjs_choice import slug_to_display
+
+    assert slug_to_display(slug.strip("/")) is not None
+
+
+def test_dom_scraper_spots_the_redirect():
+    from humble_bundle_keys.scraper import _redirected_to_library
+
+    assert _redirected_to_library("https://www.humblebundle.com/home/library")
+    assert not _redirected_to_library("https://www.humblebundle.com/home/keys?page=2")
+    assert not _redirected_to_library("https://auth.humblebundle.com/login?flow=x")
