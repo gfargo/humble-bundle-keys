@@ -75,6 +75,28 @@ After the run, your CSV is at `./humble-bundle-keys.csv` and a full DEBUG-level 
 humble-bundle-keys --browser-claim --max-claims 200 --merge -v
 ```
 
+### On Humble's redesigned site (since November 2026)
+
+Humble moved the library to `/home/library`; the old keys page and order API are gone. On the new site:
+
+- A plain run reads **every key in the library** from the new pages (`--scraper library`, which `auto` picks once the old API answers 404). This path is read-only: it never reveals keys.
+- To reveal a month's unrevealed keys, run `--browser-claim --membership-only <month>`, e.g. `--membership-only may-2025`.
+
+```bash
+# Everything in the library, plus a warning for keys about to expire.
+humble-bundle-keys --merge
+
+# Reveal one month's keys (opens a browser window).
+humble-bundle-keys --browser-claim --membership-only may-2025
+```
+
+### Reveal deadlines
+
+Humble gives recent Choice games a date by which the key must be revealed (roughly 6 to 12 months after the month). After it the library shows "Key expired" and the key is gone. Older keys have no deadline.
+
+- The CSV's `key_status` column says `revealed`, `unrevealed` or `expired` (never revealed, past its deadline). `redemption_deadline` holds the date.
+- After each run, unrevealed keys whose deadline falls within 30 days are listed, soonest first. Change the window with `--expiring-within DAYS` (`0` turns it off).
+
 📖 **[Full documentation →](https://github.com/gfargo/humble-bundle-keys/wiki)**
 
 ---
@@ -103,7 +125,10 @@ Comprehensive documentation is available on the **[GitHub Wiki](https://github.c
 | `--dry-run` | Read-only. Walk everything, don't reveal or claim. |
 | `--browser-claim` | Drive membership pages to claim Choice games. |
 | `--max-claims N` | Hard cap on claims per run. Default 100. |
-| `--merge` | Merge with existing CSV instead of overwriting. |
+| `--merge` | Merge with existing CSV instead of overwriting. Rows written before Humble's redesign are matched to the new library's rows. |
+| `--membership-only MONTH` | With `--browser-claim`, only this month (`may-2025`). |
+| `--expiring-within DAYS` | List unrevealed keys whose reveal deadline is within DAYS days. Default 30; `0` turns it off. |
+| `--scraper library` | Read every key from the redesigned library pages (read-only). |
 | `-v` / `-vv` | Bump console verbosity. |
 | `-y` / `--yes` | Skip confirmation prompts. |
 

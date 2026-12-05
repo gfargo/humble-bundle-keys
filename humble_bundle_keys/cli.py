@@ -24,7 +24,7 @@ from humble_bundle_keys.auth import (
 from humble_bundle_keys.browser_choice import BrowserChoiceClaimer, BrowserClaimOptions
 from humble_bundle_keys.choice import ChoiceClaimer, ChoiceOptions
 from humble_bundle_keys.diagnose import DiagnoseOptions, run_diagnose
-from humble_bundle_keys.exporter import merge_with_existing, write_csv
+from humble_bundle_keys.exporter import drop_repeats, merge_with_existing, write_csv
 from humble_bundle_keys.scraper import KeysScraper, ScrapeOptions
 
 console = Console()
@@ -149,12 +149,24 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--scraper",
-        choices=["auto", "api", "dom"],
+        choices=["auto", "api", "library", "dom"],
         default="auto",
-        help="Scraping strategy. 'auto' (default) tries the JSON API first and "
-        "falls back to DOM scraping if the API shape is unrecognised. "
+        help="Scraping strategy. 'auto' (default) tries the JSON API first, then "
+        "the redesigned /home/library pages (Humble's site since November 2026), "
+        "then DOM scraping of the old keys page. "
         "'api' forces API only (fails loud on unknown shape). "
+        "'library' reads every key on the redesigned library pages; it never "
+        "reveals keys (use --browser-claim --membership-only for that). "
         "'dom' forces DOM-only.",
+    )
+    p.add_argument(
+        "--expiring-within",
+        type=int,
+        default=30,
+        metavar="DAYS",
+        help="After the run, list unrevealed keys whose reveal deadline is within "
+        "DAYS days (default 30). Humble gives recent Choice games a deadline; "
+        "after it the key can no longer be revealed. 0 turns the list off.",
     )
     p.add_argument(
         "--claim-choice",
@@ -346,14 +358,79 @@ def _run_scraper(
             if mode == "api":
                 console.print(f"[red]API path failed and --scraper=api:[/] {e}")
                 raise
+            console.print(f"[yellow]API path unavailable ({e}).[/]")
+
+    if mode in ("auto", "library"):
+        from humble_bundle_keys.nextjs_choice import LibraryUnavailable, scrape_library
+
+        try:
+            console.print("[cyan]Reading the redesigned library pages...[/]")
+            rows, stats = scrape_library(context)
             console.print(
-                f"[yellow]API path unavailable ({e}); falling back to DOM scraping.[/]"
+                f"[green]Library path succeeded[/] — {stats.total_rows} keys "
+                f"({stats.keys_already_revealed} revealed)"
+            )
+            return rows, stats, None
+        except LibraryUnavailable as e:
+            if mode == "library":
+                console.print(f"[red]Library path failed and --scraper=library:[/] {e}")
+                raise
+            console.print(
+                f"[yellow]Library path unavailable ({e}); falling back to DOM scraping.[/]"
             )
 
     console.print("[cyan]Using DOM scraper...[/]")
     dom = KeysScraper(context, scrape_opts)
     rows, stats = dom.scrape()
     return rows, stats, None
+
+
+def _print_expiry_report(rows, within_days: int, now=None) -> None:
+    """Warn about unrevealed keys that are about to pass their reveal deadline."""
+    from collections import Counter
+    from datetime import datetime, timezone
+
+    from humble_bundle_keys.expiry import EXPIRED, UNREVEALED, expiring_soon, key_status
+
+    if within_days <= 0:
+        return
+    now = now or datetime.now(timezone.utc)
+    rows = list(rows)
+    statuses = Counter(key_status(row, now) for row in rows)
+    soon = expiring_soon(rows, within_days, now)
+    if soon:
+        table = Table(
+            title=f"Unrevealed keys expiring within {within_days} days",
+            title_style="bold yellow",
+        )
+        table.add_column("Deadline")
+        table.add_column("Days left", justify="right")
+        table.add_column("Game")
+        table.add_column("From")
+        table.add_column("Platform")
+        for item in soon:
+            table.add_row(
+                item.deadline.strftime("%Y-%m-%d"),
+                str(item.days_left(now)),
+                item.row.game_title,
+                item.row.bundle_name,
+                item.row.platform,
+            )
+        console.print(table)
+        console.print(
+            "[yellow]Reveal these on Humble before the deadline, or run "
+            "--browser-claim --membership-only <month> for each month.[/]"
+        )
+    elif statuses[UNREVEALED]:
+        console.print(
+            f"[dim]No unrevealed key has a reveal deadline in the next {within_days} days "
+            f"({statuses[UNREVEALED]} unrevealed in total).[/]"
+        )
+    if statuses[EXPIRED]:
+        console.print(
+            f"[dim]{statuses[EXPIRED]} key(s) passed their deadline before being revealed "
+            "(key_status=expired in the CSV).[/]"
+        )
 
 
 def _print_summary(stats, csv_path: Path, n_written: int) -> None:
@@ -730,11 +807,13 @@ def main(argv: list[str] | None = None) -> int:
             context.close()
             browser.close()
 
+    rows = drop_repeats(rows)
     if args.merge:
         rows = merge_with_existing(rows, args.output)
 
     n_written = write_csv(rows, args.output)
     _print_summary(stats, args.output, n_written)
+    _print_expiry_report(rows, args.expiring_within)
     if log_file:
         console.print(f"[dim]Run log:[/] [dim]{log_file}[/]")
     return 0
