@@ -8,6 +8,7 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
+from humble_bundle_keys.expiry import key_status
 from humble_bundle_keys.models import CSV_HEADERS, GameKey
 
 log = logging.getLogger(__name__)
@@ -20,9 +21,15 @@ _DATE_RE = re.compile(
 
 
 def _enrich(rows: Iterable[GameKey]) -> list[GameKey]:
-    """Best-effort enrichment: extract bundle_date from bundle_name when missing."""
+    """Best-effort enrichment.
+
+    Extracts bundle_date from bundle_name when missing, and (re)computes
+    key_status, so a key whose deadline passed since the last run turns
+    'expired' and one revealed since turns 'revealed'.
+    """
     out = []
     for row in rows:
+        row.key_status = key_status(row)
         if not row.bundle_date and row.bundle_name:
             m = _DATE_RE.search(row.bundle_name)
             if m:
@@ -66,6 +73,57 @@ def _identity(gk: GameKey) -> tuple[str, str, str]:
     return ("nameonly", gk.game_title.lower(), (gk.bundle_name + "|" + gk.platform).lower())
 
 
+_LIBRARY_URL_PREFIX = "https://www.humblebundle.com/home/library/"
+
+
+def _is_library_row(gk: GameKey) -> bool:
+    """Rows from the redesigned (November 2026) library pages."""
+    return gk.humble_url.startswith(_LIBRARY_URL_PREFIX)
+
+
+def _same_entry_elsewhere(
+    new: GameKey,
+    existing: dict[tuple[str, str, str], GameKey],
+    by_key: dict[str, tuple[str, str, str]],
+    by_name: dict[tuple[str, str, str], list[tuple[str, str, str]]],
+) -> tuple[str, str, str] | None:
+    """Find the existing row for ``new`` when the URL-based identity differs.
+
+    Humble's redesign changed every link (``/downloads?key=...`` became
+    ``/home/library/content/<id>``), so a CSV written before it would
+    otherwise get every key a second time. A key string is unique, so a
+    matching key on the same title is the same entry (keyless platforms put
+    a shared sentence in the key field, which is never used to match).
+    Without a key we pair an old-site row with a library row on title +
+    platform + bundle, and only when exactly one old row fits (two copies of
+    a game stay two rows).
+    """
+    if new.key and new.key in by_key:
+        key_id = by_key[new.key]
+        if existing[key_id].game_title.lower() == new.game_title.lower():
+            return key_id
+    if not _is_library_row(new):
+        return None
+    name = (new.game_title.lower(), new.platform.lower(), new.bundle_name.lower())
+    candidates = [
+        key_id for key_id in by_name.get(name, [])
+        if not _is_library_row(existing[key_id])
+        and not (new.key and existing[key_id].key)  # both keyed: keys already differ
+    ]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def drop_repeats(rows: Iterable[GameKey]) -> list[GameKey]:
+    """One row per entry within a run; a later row (fresher state) wins.
+
+    The library scan and --browser-claim both return a claimed month's rows.
+    """
+    by_id: dict[tuple[str, str, str], GameKey] = {}
+    for row in rows:
+        by_id[_identity(row)] = row
+    return list(by_id.values())
+
+
 def merge_with_existing(
     new_rows: Iterable[GameKey],
     existing_path: Path,
@@ -94,12 +152,30 @@ def merge_with_existing(
                 redeemed_on_humble=r.get("redeemed_on_humble", "false").lower() == "true",
                 os_support=r.get("os_support", ""),
                 humble_url=r.get("humble_url", ""),
+                # Absent in CSVs written before 0.7; _enrich recomputes it.
+                key_status=r.get("key_status") or "",
             )
             existing[_identity(gk)] = gk
 
+    by_key = {
+        gk.key: key_id
+        for key_id, gk in existing.items()
+        if gk.key and not any(ch.isspace() for ch in gk.key)
+    }
+    by_name: dict[tuple[str, str, str], list[tuple[str, str, str]]] = {}
+    for key_id, gk in existing.items():
+        name = (gk.game_title.lower(), gk.platform.lower(), gk.bundle_name.lower())
+        by_name.setdefault(name, []).append(key_id)
+
     merged_by_id: dict[tuple[str, str, str], GameKey] = dict(existing)
+    claimed: set[tuple[str, str, str]] = set()
     for new in new_rows:
         key_id = _identity(new)
+        if key_id not in merged_by_id:
+            other = _same_entry_elsewhere(new, existing, by_key, by_name)
+            if other is not None and other not in claimed:
+                key_id = other
+        claimed.add(key_id)
         prev = merged_by_id.get(key_id)
         if prev is None:
             merged_by_id[key_id] = new
@@ -120,6 +196,12 @@ def merge_with_existing(
                 prev.bundle_date = new.bundle_date
             merged_by_id[key_id] = prev
         else:
+            # Keep details the newer source doesn't provide (the redesigned
+            # library has no OS list, for one).
+            new.os_support = new.os_support or prev.os_support
+            new.bundle_date = new.bundle_date or prev.bundle_date
+            new.redemption_deadline = new.redemption_deadline or prev.redemption_deadline
+            new.redeemed_on_humble = new.redeemed_on_humble or prev.redeemed_on_humble
             merged_by_id[key_id] = new
 
     return list(merged_by_id.values())

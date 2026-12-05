@@ -176,3 +176,80 @@ def test_merge_uses_humble_url_when_titles_collide(tmp_path) -> None:
     assert len(merged) == 2
     keys = {r.key for r in merged}
     assert keys == {"KEY-A", "KEY-B"}
+
+
+def _old_site_row(title, key="", bundle="April 2018 Humble Monthly", url_key="ya1"):
+    return GameKey(
+        game_title=title, platform="steam", key=key, bundle_name=bundle,
+        bundle_date="April 2018", os_support="Windows",
+        humble_url=f"https://www.humblebundle.com/downloads?key={url_key}",
+    )
+
+
+def _library_row(title, key="", bundle="April 2018 Humble Monthly", eid="c7a5"):
+    return GameKey(
+        game_title=title, platform="steam", key=key, bundle_name=bundle,
+        humble_url=f"https://www.humblebundle.com/home/library/content/{eid}",
+    )
+
+
+def test_merge_matches_rows_across_the_redesign(tmp_path: Path) -> None:
+    existing = tmp_path / "keys.csv"
+    write_csv([
+        _old_site_row("Mafia III", key="AAAAA-BBBBB-CCCCC"),
+        _old_site_row("Laser League"),
+        _old_site_row("Apex Construct", key="DDDDD-EEEEE-FFFFF", bundle="Apex Construct"),
+        # Two copies of one game: different keys, both kept.
+        _old_site_row("Twice", key="GGGGG-HHHHH-IIIII", url_key="o1"),
+        _old_site_row("Twice", key="JJJJJ-KKKKK-LLLLL", url_key="o2"),
+    ], existing)
+
+    merged = merge_with_existing([
+        _library_row("Mafia III", key="AAAAA-BBBBB-CCCCC", eid="1"),
+        _library_row("Laser League", eid="2"),
+        # Store purchase: the library names the bundle differently.
+        _library_row("Apex Construct", key="DDDDD-EEEEE-FFFFF",
+                     bundle="Apex Construct (steam)", eid="3"),
+        _library_row("Twice", key="GGGGG-HHHHH-IIIII", eid="4"),
+        _library_row("Twice", key="JJJJJ-KKKKK-LLLLL", eid="5"),
+        _library_row("Brand New", eid="6"),
+    ], existing)
+
+    titles = sorted(row.game_title for row in merged)
+    assert titles == ["Apex Construct", "Brand New", "Laser League", "Mafia III", "Twice", "Twice"]
+    mafia = next(row for row in merged if row.game_title == "Mafia III")
+    assert mafia.humble_url.endswith("/content/1")  # the new link wins
+    assert mafia.os_support == "Windows"  # old details are kept
+
+
+def test_merge_does_not_pair_ambiguous_keyless_rows(tmp_path: Path) -> None:
+    existing = tmp_path / "keys.csv"
+    write_csv([
+        _old_site_row("Same Name", url_key="o1"),
+        _old_site_row("Same Name", url_key="o2"),
+    ], existing)
+    merged = merge_with_existing([_library_row("Same Name", eid="1")], existing)
+    assert len(merged) == 3
+
+
+def test_merge_never_pairs_on_shared_keyless_text(tmp_path: Path) -> None:
+    note = "Redeemed on your account."
+    existing = tmp_path / "keys.csv"
+    write_csv([_old_site_row("Game One", key=note, bundle="April 2025 Humble Choice")], existing)
+    merged = merge_with_existing(
+        [_library_row("Game Two", key=note, bundle="July 2024 Humble Choice", eid="1")], existing
+    )
+    assert sorted(row.game_title for row in merged) == ["Game One", "Game Two"]
+
+
+def test_drop_repeats_keeps_the_later_row() -> None:
+    from humble_bundle_keys.exporter import drop_repeats
+
+    scan = _library_row("Star Wars Bounty Hunter", eid="1")
+    claimed = _library_row("Star Wars Bounty Hunter", key="AAAAA-BBBBB-CCCCC", eid="1")
+    # Old-site rows of one order share a link; different titles stay apart.
+    order_a = _old_site_row("Game A", key="DDDDD-EEEEE-FFFFF")
+    order_b = _old_site_row("Game B", key="GGGGG-HHHHH-IIIII")
+    rows = drop_repeats([scan, order_a, order_b, claimed])
+    assert [row.game_title for row in rows] == ["Star Wars Bounty Hunter", "Game A", "Game B"]
+    assert rows[0].key == "AAAAA-BBBBB-CCCCC"

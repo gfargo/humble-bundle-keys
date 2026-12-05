@@ -23,6 +23,9 @@ class GameKey:
     redeemed_on_humble: bool = False  # True if Humble shows the key as claimed
     os_support: str = ""  # comma-separated, e.g. "Windows, macOS"
     humble_url: str = ""  # link to the bundle/order page
+    # 'revealed', 'unrevealed' or 'expired' (never revealed, and Humble no
+    # longer offers it). Filled in by the exporter from key + deadline.
+    key_status: str = ""
 
     def to_row(self) -> dict[str, Any]:
         d = asdict(self)
@@ -40,6 +43,8 @@ CSV_HEADERS = [
     "redeemed_on_humble",
     "os_support",
     "humble_url",
+    # Appended last so tools that read columns by position keep working.
+    "key_status",
 ]
 
 

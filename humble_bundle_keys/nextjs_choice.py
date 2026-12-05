@@ -30,7 +30,7 @@ from typing import Any
 
 from playwright.sync_api import BrowserContext, Page
 
-from humble_bundle_keys.models import GameKey
+from humble_bundle_keys.models import ExtractStats, GameKey
 
 log = logging.getLogger(__name__)
 
@@ -48,7 +48,7 @@ KEY_PATTERN = re.compile(r"[A-Z0-9]{4,5}-[A-Z0-9]{4,5}-[A-Z0-9]{4,5}")
 
 @dataclass
 class MonthItem:
-    """One purchased Choice entry as the library lists it."""
+    """One purchased entry as the library lists it."""
 
     entitlement_id: str
     title: str
@@ -215,20 +215,24 @@ def _month_subtitle(display: str) -> re.Pattern[str]:
 
 
 def items_for_month(bodies: list[dict[str, Any]], display: str) -> list[MonthItem]:
-    """Keep the month's entries that carry a key, deduplicated.
+    """Keep the month's entries that carry a key, deduplicated."""
+    wanted = _month_subtitle(display)
+    return keyed_items(
+        bodies, lambda entry: bool(wanted.match(str(entry.get("subTitle") or "").strip()))
+    )
+
+
+def keyed_items(bodies: list[dict[str, Any]], accept=lambda entry: True) -> list[MonthItem]:
+    """Keep the accepted entries that carry a key, deduplicated.
 
     Download-only entries (DRM-free games, soundtracks) have no key and are
     left out, like the other scrapers do.
     """
-    wanted = _month_subtitle(display)
     items: list[MonthItem] = []
     seen: set[str] = set()
     for body in bodies:
         for entry in body.get("results") or []:
-            if not isinstance(entry, dict):
-                continue
-            subtitle = str(entry.get("subTitle") or "").strip()
-            if not wanted.match(subtitle):
+            if not isinstance(entry, dict) or not accept(entry):
                 continue
             if not (entry.get("entitlements") or {}).get("keys"):
                 log.debug("Skipping %s: no key (download only)", entry.get("title"))
@@ -366,7 +370,9 @@ async ({query, limit, maxPages}) => {
 REPLAY_PAGE_SIZE = 100
 
 
-def _replay_search(page: Page, query: str) -> list[dict[str, Any]] | None:
+def _replay_search(
+    page: Page, query: str, limit: int = 0, max_pages: int = 10
+) -> list[dict[str, Any]] | None:
     """Fetch every match for ``query`` in as few requests as possible.
 
     Humble's 5-per-page pagination is not stable: the same item can show up
@@ -376,7 +382,7 @@ def _replay_search(page: Page, query: str) -> list[dict[str, Any]] | None:
     try:
         texts = page.evaluate(
             _REPLAY_SEARCH_JS,
-            {"query": query, "limit": REPLAY_PAGE_SIZE, "maxPages": 10},
+            {"query": query, "limit": limit or REPLAY_PAGE_SIZE, "maxPages": max_pages},
         )
     except Exception as exc:
         log.info("Repeating the library search failed (%s)", str(exc)[:120])
@@ -421,6 +427,58 @@ def _walk_pages(page: Page, bodies: list, search, display: str) -> list[dict[str
     return bodies[start:]
 
 
+class LibraryUnavailable(RuntimeError):
+    """The new library page did not load or answer the way we expect."""
+
+
+def _open_library(page: Page, bodies: list, on_response, trigger: str):
+    """Load /home/library and type ``trigger`` into "Search by name".
+
+    Typing makes the page send a filterUserLibrary search, which the capture
+    script remembers so _replay_search can repeat it. Returns the search box.
+    """
+    page.add_init_script(_CAPTURE_SEARCH_JS)
+    page.on("response", on_response)
+    page.goto(LIBRARY_URL, wait_until="domcontentloaded", timeout=60_000)
+    search = page.get_by_placeholder("Search by name").first
+    try:
+        search.wait_for(state="visible", timeout=30_000)
+    except Exception as exc:
+        raise LibraryUnavailable(
+            f"no library search box at {page.url} ({str(exc)[:80]})"
+        ) from exc
+    # Let the default list load first so its response is not mistaken for
+    # the search result.
+    _wait_for_body(page, bodies, 0, timeout_ms=10_000)
+    page.wait_for_timeout(1_000)
+    before = len(bodies)
+    search.fill(trigger)
+    _wait_for_body(page, bodies, before)
+    page.wait_for_timeout(1_000)  # the search box debounces
+    return search
+
+
+def _response_logger(bodies: list):
+    def on_response(response):
+        request = response.request
+        if request.method != "POST" or not request.headers.get("next-action"):
+            return
+        try:
+            text = response.text()
+        except Exception:
+            return
+        for body in _action_bodies(text):
+            pagination = body.get("pagination") or {}
+            log.debug(
+                "filterUserLibrary answer: page %s/%s, %d result(s), first %r",
+                pagination.get("page"), pagination.get("totalPages"),
+                len(body.get("results") or []),
+                ((body.get("results") or [{}])[0] or {}).get("title"),
+            )
+            bodies.append(body)
+    return on_response
+
+
 def list_month_items(
     context: BrowserContext, slug: str, page: Page | None = None
 ) -> list[MonthItem]:
@@ -439,44 +497,12 @@ def list_month_items(
     own_page = page is None
     page = page or context.new_page()
     bodies: list[dict[str, Any]] = []
-
-    def on_response(response):
-        request = response.request
-        if request.method != "POST" or not request.headers.get("next-action"):
-            return
-        try:
-            text = response.text()
-        except Exception:
-            return
-        for body in _action_bodies(text):
-            pagination = body.get("pagination") or {}
-            log.debug(
-                "filterUserLibrary answer: page %s/%s, %d result(s), first %r",
-                pagination.get("page"), pagination.get("totalPages"),
-                len(body.get("results") or []),
-                ((body.get("results") or [{}])[0] or {}).get("title"),
-            )
-            bodies.append(body)
-
-    page.add_init_script(_CAPTURE_SEARCH_JS)
-    page.on("response", on_response)
+    on_response = _response_logger(bodies)
     search_bodies: list[dict[str, Any]] = []
     try:
-        page.goto(LIBRARY_URL, wait_until="domcontentloaded", timeout=60_000)
-        search = page.get_by_placeholder("Search by name").first
-        search.wait_for(state="visible", timeout=30_000)
-        # Let the default list load first so its response is not mistaken for
-        # the search result.
-        _wait_for_body(page, bodies, 0, timeout_ms=10_000)
-        page.wait_for_timeout(1_000)
-
-        before = len(bodies)
         # The month alone: subtitles read "... Humble Choice", "... Humble
         # Monthly" or "... Monthly" depending on the era.
-        search.fill(display)
-        _wait_for_body(page, bodies, before)
-        page.wait_for_timeout(1_000)  # the search box debounces
-
+        search = _open_library(page, bodies, on_response, display)
         search_bodies = _replay_search(page, display) or []
         if search_bodies:
             log.debug("Read %s with a repeated search request", display)
@@ -492,6 +518,60 @@ def list_month_items(
     items = items_for_month(search_bodies, display)
     log.info("Found %d item(s) for %s", len(items), display)
     return items
+
+
+# One request of this size held all 1,521 entries of a long-time subscriber's
+# library; bigger libraries take a few.
+LIBRARY_PAGE_SIZE = 2000
+
+
+def list_library_items(context: BrowserContext) -> list[MonthItem]:
+    """Every purchased entry with a key, across the whole library."""
+    page = context.new_page()
+    bodies: list[dict[str, Any]] = []
+    on_response = _response_logger(bodies)
+    try:
+        # Any query makes the page send a search we can repeat; we then ask
+        # for everything with an empty one.
+        _open_library(page, bodies, on_response, "a")
+        search_bodies = _replay_search(page, "", limit=LIBRARY_PAGE_SIZE, max_pages=50)
+    finally:
+        page.remove_listener("response", on_response)
+        page.close()
+    if not search_bodies:
+        raise LibraryUnavailable("the library search request could not be repeated")
+    _check_complete(search_bodies, "the whole library")
+    items = keyed_items(search_bodies)
+    log.info("Found %d library entries with a key", len(items))
+    return items
+
+
+def _row(item: MonthItem, key: str = "", redeemed_at: str = "") -> GameKey:
+    key = key or item.key
+    return GameKey(
+        game_title=item.title,
+        platform=item.platform,
+        key=key,
+        bundle_name=item.subtitle,
+        bundle_date="",
+        redemption_deadline=item.deadline,
+        redeemed_on_humble=bool(redeemed_at or item.redeemed_at),
+        os_support="",
+        humble_url=item.url,
+        key_status="expired" if item.expired and not key else "",
+    )
+
+
+def scrape_library(context: BrowserContext) -> tuple[list[GameKey], ExtractStats]:
+    """Read every key in the library without revealing anything."""
+    items = list_library_items(context)
+    rows = [_row(item) for item in items]
+    stats = ExtractStats(
+        total_rows=len(rows),
+        keys_already_revealed=sum(1 for row in rows if row.key),
+        bundles_processed=len({item.subtitle for item in items if item.subtitle}),
+    )
+    return rows, stats
 
 
 def read_item_state(page: Page, url: str) -> ItemState | None:
@@ -603,17 +683,7 @@ def claim_month(
                     log.warning("Could not reveal %s (%s)", item.title, item.url)
                 if delay_s:
                     time.sleep(delay_s)
-            rows.append(GameKey(
-                game_title=item.title,
-                platform=item.platform,
-                key=key,
-                bundle_name=item.subtitle,
-                bundle_date="",
-                redemption_deadline=item.deadline,
-                redeemed_on_humble=bool(redeemed_at),
-                os_support="",
-                humble_url=item.url,
-            ))
+            rows.append(_row(item, key, redeemed_at))
     finally:
         page.close()
     return rows, revealed
