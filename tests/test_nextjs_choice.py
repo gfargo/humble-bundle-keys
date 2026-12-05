@@ -103,10 +103,50 @@ def test_items_for_month_filters_dedupes_and_reads_keys():
     assert c.expired and c.platform == "generic"
 
 
-def test_items_for_month_tolerates_missing_entitlements():
-    bodies = [{"results": [{"id": "z", "title": "Bare", "subTitle": "May 2025 Humble Choice"}]}]
-    (item,) = items_for_month(bodies, "May 2025")
-    assert item.key == "" and item.platform == "" and item.deadline == ""
+def test_items_for_month_skips_entries_without_keys():
+    download_only = _entry("d", "Soundtrack", "May 2025 Humble Choice", kind="download_drm_free")
+    download_only["entitlements"] = {"keys": [], "downloads": [{"id": "x"}]}
+    bodies = [{"results": [
+        {"id": "z", "title": "Bare", "subTitle": "May 2025 Humble Choice"},
+        download_only,
+        # The month's entitlement group has no subtitle and no keys.
+        {"id": "g", "title": "May 2025 Humble Choice", "subTitle": None,
+         "itemType": "entitlement-group", "entitlements": {"keys": [], "downloads": []}},
+        _entry("k", "Keyed", "May 2025 Humble Choice"),
+    ]}]
+    assert [i.entitlement_id for i in items_for_month(bodies, "May 2025")] == ["k"]
+
+
+def test_items_for_month_matches_every_era_and_nothing_else():
+    bodies = [{"results": [
+        _entry("c", "Choice game", "December 2019 Humble Choice"),
+        _entry("m", "Monthly game", "December 2019 Humble Monthly"),
+        _entry("o", "Old game", "December 2019 Monthly"),
+        _entry("n", "Bundle game", "Humble December 2019 Bundle"),
+        _entry("p", "Other month", "December 2018 Humble Monthly"),
+        _entry("q", "Prefix trap", "December 2019 Humble Choice Bonus"),
+    ]}]
+    assert [i.entitlement_id for i in items_for_month(bodies, "December 2019")] == [
+        "c", "m", "o",
+    ]
+
+
+def test_check_complete_warns_on_missing_entries(caplog):
+    from humble_bundle_keys.nextjs_choice import _check_complete
+
+    complete = [
+        {"results": [{"id": "a"}, {"id": "b"}], "pagination": {"totalDocs": 3}},
+        {"results": [{"id": "c"}], "pagination": {"totalDocs": 3}},
+    ]
+    _check_complete(complete, "May 2025")
+    assert "some items may be missing" not in caplog.text
+
+    shuffled = [
+        {"results": [{"id": "a"}, {"id": "b"}], "pagination": {"totalDocs": 3}},
+        {"results": [{"id": "b"}], "pagination": {"totalDocs": 3}},
+    ]
+    _check_complete(shuffled, "May 2025")
+    assert "Read 2 of 3" in caplog.text
 
 
 def test_content_page_flight_payload_yields_key():

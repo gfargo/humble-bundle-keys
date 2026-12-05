@@ -205,16 +205,33 @@ def _item_from_result(entry: dict[str, Any]) -> MonthItem | None:
     )
 
 
+def _month_subtitle(display: str) -> re.Pattern[str]:
+    """Subtitles of one month's membership content, in every era's wording.
+
+    "May 2025 Humble Choice", "May 2019 Humble Monthly", "October 2017 Monthly".
+    December 2019, the changeover month, has both Choice and Monthly items.
+    """
+    return re.compile(rf"^{re.escape(display)} (?:Humble )?(?:Choice|Monthly)$", re.IGNORECASE)
+
+
 def items_for_month(bodies: list[dict[str, Any]], display: str) -> list[MonthItem]:
-    """Keep the entries whose subtitle names the month, deduplicated."""
+    """Keep the month's entries that carry a key, deduplicated.
+
+    Download-only entries (DRM-free games, soundtracks) have no key and are
+    left out, like the other scrapers do.
+    """
+    wanted = _month_subtitle(display)
     items: list[MonthItem] = []
     seen: set[str] = set()
     for body in bodies:
         for entry in body.get("results") or []:
             if not isinstance(entry, dict):
                 continue
-            subtitle = str(entry.get("subTitle") or "")
-            if display.lower() not in subtitle.lower():
+            subtitle = str(entry.get("subTitle") or "").strip()
+            if not wanted.match(subtitle):
+                continue
+            if not (entry.get("entitlements") or {}).get("keys"):
+                log.debug("Skipping %s: no key (download only)", entry.get("title"))
                 continue
             item = _item_from_result(entry)
             if item is None or item.entitlement_id in seen:
@@ -259,15 +276,161 @@ def _reset_library_filters(page: Page, bodies: list) -> None:
         log.warning("Could not reset library filters: %s", str(exc)[:120])
 
 
+def _check_complete(search_bodies: list[dict[str, Any]], display: str) -> None:
+    """Warn if the pages we read do not add up to the search's total."""
+    if not search_bodies:
+        return
+    ids = {
+        str(entry.get("id"))
+        for body in search_bodies
+        for entry in body.get("results") or []
+        if isinstance(entry, dict)
+    }
+    total = (search_bodies[-1].get("pagination") or {}).get("totalDocs")
+    if isinstance(total, int) and len(ids) < total:
+        log.warning(
+            "Read %d of %d library entries matching %r; some items may be missing. "
+            "Re-run to pick them up.", len(ids), total, display,
+        )
+
+
+# Installed before the library loads: remembers the last filterUserLibrary
+# request the page itself sent, so we can repeat it with our own values.
+_CAPTURE_SEARCH_JS = """
+(() => {
+  if (window.__hbkFetch) return;
+  const originalFetch = window.fetch;
+  window.__hbkFetch = originalFetch;
+  window.fetch = function (input, init) {
+    try {
+      const headers = new Headers((init && init.headers) || {});
+      if (headers.get("next-action") && init.body instanceof FormData) {
+        const fields = [...init.body.entries()].filter(([, v]) => typeof v === "string");
+        if (fields.some(([k]) => k.endsWith("_query"))) {
+          window.__hbkSearch = {
+            url: String(input),
+            headers: Object.fromEntries(headers.entries()),
+            fields,
+          };
+        }
+      }
+    } catch (e) {}
+    return originalFetch.apply(this, arguments);
+  };
+})();
+"""
+
+# Repeats the captured request with our query, a large page size and no
+# "hide revealed" filter. Returns the raw responses, or null if nothing was
+# captured.
+_REPLAY_SEARCH_JS = """
+async ({query, limit, maxPages}) => {
+  const captured = window.__hbkSearch;
+  if (!captured) return null;
+  const texts = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const form = new FormData();
+    for (const [key, value] of captured.fields) {
+      let v = value;
+      if (key.endsWith("_query")) v = query;
+      else if (key.endsWith("_page")) v = String(page);
+      else if (key.endsWith("_cursor")) v = String((page - 1) * limit);
+      else if (key.endsWith("_limit")) v = String(limit);
+      else if (key.endsWith("_hideRevealed") || key.endsWith("_hideExpired")) v = "false";
+      form.append(key, v);
+    }
+    const response = await window.__hbkFetch(captured.url, {
+      method: "POST", headers: captured.headers, body: form,
+    });
+    if (!response.ok) return texts.length ? texts : null;
+    const text = await response.text();
+    texts.push(text);
+    let totalPages = 1;
+    for (const line of text.split("\\n")) {
+      const m = line.match(/^[0-9a-f]+:/);
+      if (!m) continue;
+      try {
+        const body = JSON.parse(line.slice(m[0].length));
+        if (body && Array.isArray(body.results)) {
+          totalPages = (body.pagination && body.pagination.totalPages) || 1;
+        }
+      } catch (e) {}
+    }
+    if (page >= totalPages) break;
+  }
+  return texts;
+}
+"""
+
+# A month holds at most ~15 items, so one request of this size covers it.
+REPLAY_PAGE_SIZE = 100
+
+
+def _replay_search(page: Page, query: str) -> list[dict[str, Any]] | None:
+    """Fetch every match for ``query`` in as few requests as possible.
+
+    Humble's 5-per-page pagination is not stable: the same item can show up
+    on two pages while another never appears. Asking for 100 at a time keeps
+    a whole month on one page.
+    """
+    try:
+        texts = page.evaluate(
+            _REPLAY_SEARCH_JS,
+            {"query": query, "limit": REPLAY_PAGE_SIZE, "maxPages": 10},
+        )
+    except Exception as exc:
+        log.info("Repeating the library search failed (%s)", str(exc)[:120])
+        return None
+    if not texts:
+        return None
+    bodies = [body for text in texts for body in _action_bodies(text)]
+    return bodies or None
+
+
+def _walk_pages(page: Page, bodies: list, search, display: str) -> list[dict[str, Any]]:
+    """Fallback: page through the search results the way a person would."""
+    search.fill("")
+    page.wait_for_timeout(1_500)
+    _reset_library_filters(page, bodies)
+    before = len(bodies)
+    search.fill(display)
+    if not _wait_for_body(page, bodies, before):
+        log.warning("The library search for %s did not answer", display)
+        return []
+    page.wait_for_timeout(1_000)  # the search box debounces; take the last answer
+    start = before
+
+    pagination = bodies[-1].get("pagination") or {}
+    total_pages = int(pagination.get("totalPages") or 1)
+    current = int(pagination.get("page") or 1)
+    while current < total_pages:
+        next_link = page.locator('nav[aria-label="pagination"] a', has_text="Next").first
+        before = len(bodies)
+        try:
+            next_link.click(timeout=10_000)
+        except Exception as exc:
+            log.warning("Could not open page %d of %s: %s", current + 1, display,
+                        str(exc)[:120])
+            break
+        if not _wait_for_body(page, bodies, before):
+            log.warning("Page %d of %s did not load", current + 1, display)
+            break
+        pagination = bodies[-1].get("pagination") or {}
+        current = int(pagination.get("page") or current + 1)
+        total_pages = int(pagination.get("totalPages") or total_pages)
+    return bodies[start:]
+
+
 def list_month_items(
     context: BrowserContext, slug: str, page: Page | None = None
 ) -> list[MonthItem]:
     """Return the purchased items of one Choice month.
 
-    The library shows 5 items per page across the whole account (300+ pages
-    on a long-time subscriber), so we search for the month's subtitle and walk
-    the pagination, reading each filterUserLibrary response instead of
-    scraping cards.
+    The library lists the whole account 5 items at a time (300+ pages on a
+    long-time subscriber). We type the month into "Search by name", then
+    repeat that search request with a page size large enough for the whole
+    month, reading the filterUserLibrary responses instead of scraping cards.
+    If that fails we page through the results with the "Next" link.
     """
     display = slug_to_display(slug)
     if display is None:
@@ -285,9 +448,19 @@ def list_month_items(
             text = response.text()
         except Exception:
             return
-        bodies.extend(_action_bodies(text))
+        for body in _action_bodies(text):
+            pagination = body.get("pagination") or {}
+            log.debug(
+                "filterUserLibrary answer: page %s/%s, %d result(s), first %r",
+                pagination.get("page"), pagination.get("totalPages"),
+                len(body.get("results") or []),
+                ((body.get("results") or [{}])[0] or {}).get("title"),
+            )
+            bodies.append(body)
 
+    page.add_init_script(_CAPTURE_SEARCH_JS)
     page.on("response", on_response)
+    search_bodies: list[dict[str, Any]] = []
     try:
         page.goto(LIBRARY_URL, wait_until="domcontentloaded", timeout=60_000)
         search = page.get_by_placeholder("Search by name").first
@@ -297,39 +470,26 @@ def list_month_items(
         _wait_for_body(page, bodies, 0, timeout_ms=10_000)
         page.wait_for_timeout(1_000)
 
-        _reset_library_filters(page, bodies)
-
         before = len(bodies)
-        search.fill(f"{display} Humble Choice")
-        if not _wait_for_body(page, bodies, before):
-            log.warning("The library search for %s did not answer", display)
-            return []
-        page.wait_for_timeout(1_000)  # the search box debounces; take the last answer
+        # The month alone: subtitles read "... Humble Choice", "... Humble
+        # Monthly" or "... Monthly" depending on the era.
+        search.fill(display)
+        _wait_for_body(page, bodies, before)
+        page.wait_for_timeout(1_000)  # the search box debounces
 
-        pagination = bodies[-1].get("pagination") or {}
-        total_pages = int(pagination.get("totalPages") or 1)
-        current = int(pagination.get("page") or 1)
-        while current < total_pages:
-            next_link = page.locator('nav[aria-label="pagination"] a', has_text="Next").first
-            before = len(bodies)
-            try:
-                next_link.click(timeout=10_000)
-            except Exception as exc:
-                log.warning("Could not open page %d of %s: %s", current + 1, display,
-                            str(exc)[:120])
-                break
-            if not _wait_for_body(page, bodies, before):
-                log.warning("Page %d of %s did not load", current + 1, display)
-                break
-            pagination = bodies[-1].get("pagination") or {}
-            current = int(pagination.get("page") or current + 1)
-            total_pages = int(pagination.get("totalPages") or total_pages)
+        search_bodies = _replay_search(page, display) or []
+        if search_bodies:
+            log.debug("Read %s with a repeated search request", display)
+        else:
+            log.info("Paging through the library search for %s", display)
+            search_bodies = _walk_pages(page, bodies, search, display)
     finally:
         page.remove_listener("response", on_response)
         if own_page:
             page.close()
 
-    items = items_for_month(bodies, display)
+    _check_complete(search_bodies, display)
+    items = items_for_month(search_bodies, display)
     log.info("Found %d item(s) for %s", len(items), display)
     return items
 
