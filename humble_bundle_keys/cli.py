@@ -589,7 +589,8 @@ def _build_diagnose_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="humble-bundle-keys diagnose",
         description=(
-            "Capture sanitised diagnostic artifacts from your Humble keys page. "
+            "Capture sanitised diagnostic artifacts from your Humble library "
+            "(the old keys page, or /home/library on Humble's redesigned site). "
             "Read-only — never clicks Redeem, never modifies anything on Humble's side. "
             "Produces a safe-to-share.zip you can attach to a GitHub issue."
         ),
@@ -606,7 +607,8 @@ def _build_diagnose_parser() -> argparse.ArgumentParser:
         "--pages",
         type=int,
         default=2,
-        help="Number of pages of the keys table to capture. Default: 2.",
+        help="Number of pages of the keys table (or, on the redesigned site, "
+        "the library list) to capture. Default: 2.",
     )
     p.add_argument(
         "--headless",
@@ -625,6 +627,15 @@ def _build_diagnose_parser() -> argparse.ArgumentParser:
         "browser and capture the XHRs that result when you click 'Get Game on "
         "Steam'. Used to discover the Choice claim flow's API shape — see "
         "docs/CHOICE_CLAIM_SPEC.md.",
+    )
+    p.add_argument(
+        "--library-item",
+        type=str,
+        default=None,
+        metavar="ID",
+        help="Redesigned site: also save /home/library/content/<ID>, the page "
+        "with an item's Reveal button. Takes the id or the full link. "
+        "Read-only: Reveal is never clicked.",
     )
     p.add_argument(
         "--membership-wait-s",
@@ -655,12 +666,21 @@ def _build_logout_parser() -> argparse.ArgumentParser:
 def _diagnose_main(argv: list[str]) -> int:
     args = _build_diagnose_parser().parse_args(argv)
     _setup_logging(args.verbose)
+    if args.library_item:
+        from humble_bundle_keys.diagnose import library_item_url
+
+        try:
+            library_item_url(args.library_item)
+        except ValueError as e:
+            console.print(f"[red]--library-item:[/] {e}")
+            return 2
     opts = DiagnoseOptions(
         output_dir=args.output_dir,
         pages=args.pages,
         headless=args.headless,
         membership_page=args.membership_page,
         membership_wait_s=args.membership_wait_s,
+        library_item=args.library_item,
     )
     try:
         bundle = run_diagnose(opts)

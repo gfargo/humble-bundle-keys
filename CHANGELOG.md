@@ -5,6 +5,17 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`diagnose --library-item ID`** saves one item's `/home/library/content/<id>` page (where the **Reveal** button is) into `library-item/`. Takes the id or the full link; a malformed value exits 2 before the browser starts. Read-only: Reveal is never clicked.
+
+### Fixed
+
+- **`diagnose` on Humble's redesigned site.** It loaded `/home/keys` and paged with the old table's selectors, so on the new site it saved one snapshot of whatever `/home/library` showed and stopped. It now notices the redirect, waits for the library to render, pages with the library's **Next** link, tags captured server-action calls (`filterUserLibrary`) as `library`, and records `"site": "library"` or `"keys"` in `manifest.json`.
+- **`diagnose` sanitiser and the new library's data.** The library sends keys as `redemptionData.keyFormatted`, plus `externalAccountName` (the store account a key went to), and embeds the same data as an escaped JSON string in the page HTML. Both fields are now redacted in JSON and in text, escaped or not, so keys that don't look like `XXXXX-XXXXX-XXXXX` no longer slip through. A field named `email` is redacted too.
+
 ## [0.7.0] — 2026-12-05
 
 ### Added

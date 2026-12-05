@@ -40,11 +40,14 @@ There are no live-account tests in CI — every test in `tests/` runs without a 
 If the tool stops finding rows / cards / buttons after a Humble redesign, the most useful thing you can attach is a sanitized diagnose bundle. Run:
 
 ```bash
-# For /home/keys regressions:
+# For library regressions (old /home/keys or the redesigned /home/library):
 humble-bundle-keys diagnose -v
 
 # For /membership/<slug> regressions:
 humble-bundle-keys diagnose --membership-page <some-month-slug> -v
+
+# Redesigned site (/home/library): also save one item's page, where Reveal lives
+humble-bundle-keys diagnose --library-item <content-id-or-link> -v
 ```
 
 This produces a `humble-diagnose/diagnose-<timestamp>/` directory with:
@@ -55,7 +58,7 @@ This produces a `humble-diagnose/diagnose-<timestamp>/` directory with:
 
 Spot-check the sanitized files (open a few of the JSON / HTML files and confirm no `XXXXX-XXXXX-XXXXX`-shaped strings or @ characters remain), then attach `safe-to-share.zip` to the GitHub issue.
 
-The sanitizer has 14 unit tests covering every category we know about. If you find something it missed, that's itself a bug worth filing — check `humble_bundle_keys/diagnose.py` and `tests/test_diagnose_sanitiser.py`.
+The sanitizer has unit tests for every category we know about, including the redesigned library's `keyFormatted` field. If you find something it missed, that's itself a bug worth filing — check `humble_bundle_keys/diagnose.py` and `tests/test_diagnose_sanitiser.py`.
 
 ## Filing a "Humble Choice month X has unclaimed games we can't see" bug
 
