@@ -27,6 +27,7 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlparse
 
 from playwright.sync_api import (
     Browser,
@@ -116,6 +117,36 @@ def _is_authenticated(page: Page) -> bool:
     return "/home/library" in final_url or "/home/keys" in final_url
 
 
+def _looks_signed_in(url: str) -> bool:
+    """True once the login flow has handed the browser back to the store.
+
+    The old site landed on /home/...; since the November 2026 redesign the
+    login runs on auth.humblebundle.com (Ory) and may return to any store
+    page, including the homepage. _is_authenticated confirms afterwards.
+    """
+    host = urlparse(url).hostname or ""
+    if host != "www.humblebundle.com":
+        return False
+    return not urlparse(url).path.startswith("/login")
+
+
+SESSION_COOKIE_PREFIXES = ("ory_session_", "_simpleauth_sess")
+
+
+def _has_session_cookie(context: BrowserContext) -> bool:
+    """True once Humble has set a login session cookie in this context."""
+    try:
+        cookies = context.cookies()
+    except Exception:
+        return False
+    return any(
+        "humblebundle.com" in (c.get("domain") or "")
+        and (c.get("name") or "").startswith(SESSION_COOKIE_PREFIXES)
+        and c.get("value")
+        for c in cookies
+    )
+
+
 def _interactive_login(playwright: Playwright, state_path: Path) -> None:
     """Open a real browser, let the user log in, persist state, close."""
     log.info("Opening a browser window for first-time login.")
@@ -126,28 +157,36 @@ def _interactive_login(playwright: Playwright, state_path: Path) -> None:
     page = context.new_page()
     page.goto(LOGIN_URL, wait_until="domcontentloaded")
 
-    # Wait for the user to land on a page that proves they're authenticated.
-    # We poll the URL since Humble's login flow goes through several redirects
-    # (and possibly a 2FA email step). We give the user up to 5 minutes.
-    try:
-        page.wait_for_url(
-            lambda url: "/home/" in url or "/account" in url,
-            timeout=LOGIN_WAIT_TIMEOUT_MS,
-        )
-    except PlaywrightTimeoutError as e:
-        browser.close()
-        raise AuthError(
-            "Timed out waiting for login. Re-run and finish the Humble login "
-            "(including any 2FA email step) within 5 minutes."
-        ) from e
-
-    # Final sanity check: actually navigate to /home/keys
-    if not _is_authenticated(page):
-        browser.close()
-        raise AuthError(
-            "Login appeared to succeed but /home/keys is still redirecting to login. "
-            "Double-check your account and try again."
-        )
+    # Wait for the user to finish signing in. The login may run through
+    # several redirects, a 2FA email step, or (since the 2026 redesign) the
+    # auth.humblebundle.com Ory flow, which does not always send this tab
+    # back to a store page. So we watch for the session cookie, which every
+    # tab shares, as well as the URL. We give the user up to 5 minutes.
+    waited = 0
+    checked_at = -1
+    while True:
+        signed_in_hint = _has_session_cookie(context) or _looks_signed_in(page.url or "")
+        # Confirm in a separate tab so the login tab is never navigated away
+        # mid-flow (a session cookie can appear before 2FA is finished).
+        if signed_in_hint and waited - checked_at >= 5_000:
+            checked_at = waited
+            probe = context.new_page()
+            try:
+                if _is_authenticated(probe):
+                    break
+            finally:
+                probe.close()
+            log.info("Session not confirmed yet; still waiting for the login to finish.")
+        if waited >= LOGIN_WAIT_TIMEOUT_MS:
+            last_url = urlparse(page.url or "")
+            browser.close()
+            raise AuthError(
+                "Timed out waiting for login. Re-run and finish the Humble login "
+                "(including any 2FA email step) within 5 minutes. "
+                f"Last page: {last_url.hostname}{last_url.path}"
+            )
+        page.wait_for_timeout(1_000)
+        waited += 1_000
 
     _ensure_state_dir(state_path)
     context.storage_state(path=str(state_path))

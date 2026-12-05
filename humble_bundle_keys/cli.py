@@ -724,7 +724,8 @@ def main(argv: list[str] | None = None) -> int:
                     # enough; the old order list is only a shortcut.
                     extra_rows = _run_browser_claim(context, api.orders if api else [], args)
                     rows.extend(extra_rows)
-                    stats.keys_revealed += len(extra_rows)
+                    # The Next.js path also returns keys revealed on earlier runs.
+                    stats.keys_revealed += getattr(args, "nextjs_revealed", len(extra_rows))
         finally:
             context.close()
             browser.close()
@@ -757,12 +758,13 @@ def _run_nextjs_claim(context, args) -> list:
         f"up to [cyan]{args.max_claims}[/] item(s), "
         f"--claim-delay-s={args.claim_delay_s}."
     )
-    if not args.dry_run:
+    will_reveal = not args.dry_run and args.reveal_keys
+    if will_reveal:
         console.print(
             "[yellow]This MUTATES STATE on Humble's side — revealing a key consumes "
             "its claim slot for that game.[/]"
         )
-    if not args.yes:
+    if will_reveal and not args.yes:
         try:
             answer = input("Type 'yes' to proceed: ").strip().lower()
         except EOFError:
@@ -775,9 +777,11 @@ def _run_nextjs_claim(context, args) -> list:
         context,
         slug,
         dry_run=args.dry_run,
+        reveal=args.reveal_keys,
         max_claims=args.max_claims,
         delay_s=args.claim_delay_s,
     )
+    args.nextjs_revealed = revealed
     with_keys = sum(1 for row in rows if row.key)
     console.print(
         f"[green]Next.js claim complete:[/] {len(rows)} item(s), "

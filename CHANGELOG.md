@@ -9,12 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`nextjs_choice` module for Humble's Next.js redesign (November 2026).** `/home/library` replaces the old `/home/keys` table and `/api/v1/user/order` now answers 404, so the DOM and API scrapers are both dead on the new site. The new module reads the `filterUserLibrary` server-action response for the Purchased tab and each item's React flight payload (`redemptionData.keyFormatted`) for the key, clicking a reveal control for unrevealed keys.
+- **`nextjs_choice` module for Humble's Next.js redesign (November 2026).** `/home/library` replaces the old `/home/keys` table and `/api/v1/user/order` now answers 404, so the DOM and API scrapers are both dead on the new site. The new module searches the library for the month's subtitle ("May 2025 Humble Choice"), walks the numbered pagination, and reads each `filterUserLibrary` server-action response, which already carries revealed keys. For an unrevealed key that has not expired it opens the item's content page, clicks **Reveal**, and reads the key from the page's React flight payload (`redemptionData.keyFormatted`). Saved Sort & Filter choices (Humble stores them on the account) are reset first so a hidden "Show redeemed" can't drop revealed keys. `--no-reveal` is honoured, and `--max-claims` caps reveal clicks rather than rows.
 - **`--browser-claim --membership-only <month>` falls back to the Next.js path** when the old order list is unavailable. The guard that demanded the API scraper now only applies when no month is given.
 
 ### Fixed
 
 - **Login detection on the redesigned site.** The old check required `/home/keys` in the URL, which now redirects to `/home/library`, so every valid session looked signed out ("Timed out waiting for login"). A reader on `/home/library` now counts as signed in; a redirect to `auth.humblebundle.com` counts as signed out.
+- **First-time login on the redesigned site.** The login window waited for a `/home/` URL, but the Ory login on `auth.humblebundle.com` can leave the tab on `/login`, so a successful sign-in timed out. It now watches for the session cookie (`ory_session_*` or `_simpleauth_sess`) and confirms the session in a separate tab, so a cookie set before 2FA is finished no longer closes the window early. A timeout now names the page it stopped on.
 
 ## [0.6.0] — 2026-05-05
 
