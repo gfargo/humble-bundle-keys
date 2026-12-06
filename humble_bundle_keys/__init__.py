@@ -3,4 +3,4 @@
 Extract and (optionally) reveal your Humble Bundle game keys to a CSV.
 """
 
-__version__ = "0.7.2"
+__version__ = "0.8.0"
