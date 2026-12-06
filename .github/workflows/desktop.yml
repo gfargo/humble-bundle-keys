@@ -1,9 +1,15 @@
 name: Desktop app
 
-# Builds the standalone desktop app (PyInstaller) for macOS arm64, Windows and
-# Linux. Runs on version tags and on pull requests that touch the app; the
-# builds are uploaded as workflow artifacts. Not yet attached to the GitHub
-# release that release.yml creates.
+# Builds the standalone desktop app (PyInstaller) and packages it per platform:
+#
+#   macOS   arm64, x64      .dmg, .zip (the .app)
+#   Windows x64             -setup.exe (per-user installer), .zip (portable)
+#   Linux   x64, arm64      .AppImage, .deb, .rpm, .tar.gz
+#
+# Every package is smoke-tested on the runner that built it. Runs on version
+# tags and on pull requests that touch the app; the packages are uploaded as
+# workflow artifacts. Not yet attached to the GitHub release that release.yml
+# creates. The builds are unsigned (see packaging/README.md).
 on:
   push:
     tags:
@@ -20,6 +26,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NFPM_VERSION: "2.49.0"
+
 jobs:
   build:
     name: build (${{ matrix.name }})
@@ -29,11 +42,21 @@ jobs:
       matrix:
         include:
           - name: macos-arm64
-            os: macos-14
+            os: macos-15
+          - name: macos-x64
+            os: macos-15-intel
           - name: windows-x64
             os: windows-latest
+            arch: x64
           - name: linux-x64
             os: ubuntu-22.04
+            deb_arch: amd64
+            appimage_arch: x86_64
+          # PyQt6-WebEngine's aarch64 wheels need glibc 2.39.
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            deb_arch: arm64
+            appimage_arch: aarch64
 
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +74,9 @@ jobs:
             libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
             libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
             libxcb-shape0 libxcb-xinerama0 libnss3 libxcomposite1 libxdamage1 \
-            libxrandr2 libxtst6 libasound2
+            libxrandr2 libxtst6 rpm
+          sudo apt-get install -y --no-install-recommends libasound2t64 \
+            || sudo apt-get install -y --no-install-recommends libasound2
 
       - name: Install
         shell: bash
@@ -60,11 +85,18 @@ jobs:
           pip install -e '.[app]'
           # pywebview needs a toolkit on Linux; Qt bundles cleanly.
           if [ "$RUNNER_OS" = "Linux" ]; then pip install 'pywebview[qt]'; fi
+          echo "VERSION=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")" >> "$GITHUB_ENV"
+
+      # Google ships no Chrome for Linux arm64: the smoke tests there use
+      # Playwright's Chromium, which is what the app falls back to as well.
+      - name: Playwright Chromium (no Chrome on this runner)
+        if: matrix.name == 'linux-arm64'
+        run: python -m playwright install --with-deps chromium
 
       - name: Build
         run: pyinstaller packaging/humble-bundle-keys.spec --noconfirm
 
-      - name: Smoke test (bundled Playwright starts the installed Chrome)
+      - name: Smoke test the build
         shell: bash
         run: |
           case "$RUNNER_OS" in
@@ -74,25 +106,84 @@ jobs:
           esac
           "$exe" --self-test
 
-      - name: Archive
-        id: archive
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          base="humble-bundle-keys-$VERSION-${{ matrix.name }}"
+          mkdir -p pkg dmg
+          ditto -c -k --keepParent "dist/Humble Bundle Keys.app" "pkg/$base.zip"
+          cp -R "dist/Humble Bundle Keys.app" dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "Humble Bundle Keys" -srcfolder dmg -ov -format UDZO "pkg/$base.dmg"
+          # The image mounts and the app inside it runs.
+          hdiutil attach "pkg/$base.dmg" -mountpoint /tmp/hbk -nobrowse
+          "/tmp/hbk/Humble Bundle Keys.app/Contents/MacOS/humble-bundle-keys" --self-test
+          hdiutil detach /tmp/hbk
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
         shell: bash
         run: |
-          version=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
-          base="humble-bundle-keys-${version}-${{ matrix.name }}"
-          cd dist
-          case "$RUNNER_OS" in
-            macOS)   ditto -c -k --keepParent "Humble Bundle Keys.app" "$base.zip"; file="$base.zip" ;;
-            Windows) 7z a -tzip "$base.zip" humble-bundle-keys > /dev/null; file="$base.zip" ;;
-            *)       tar -czf "$base.tar.gz" humble-bundle-keys; file="$base.tar.gz" ;;
-          esac
-          echo "file=dist/$file" >> "$GITHUB_OUTPUT"
-          echo "### ${{ matrix.name }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "- archive: $(du -h "$file" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- unpacked: $(du -sh "$( [ "$RUNNER_OS" = macOS ] && echo 'Humble Bundle Keys.app' || echo humble-bundle-keys)" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+          base="humble-bundle-keys-$VERSION-${{ matrix.name }}"
+          mkdir -p pkg
+          (cd dist && 7z a -tzip "../pkg/$base.zip" humble-bundle-keys > /dev/null)
+          iscc=$(command -v iscc || echo "/c/Program Files (x86)/Inno Setup 6/ISCC.exe")
+          [ -x "$iscc" ] || { choco install innosetup -y --no-progress; iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"; }
+          "$iscc" //Q "//DVersion=$VERSION" "//DArch=${{ matrix.arch }}" packaging/windows/installer.iss
+          mv "dist/$base-setup.exe" pkg/
+          # The installer installs silently for this user and the app runs.
+          "pkg/$base-setup.exe" //VERYSILENT //SUPPRESSMSGBOXES //CURRENTUSER //NORESTART
+          "$LOCALAPPDATA/Programs/Humble Bundle Keys/humble-bundle-keys.exe" --self-test
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        env:
+          ARCH: ${{ matrix.deb_arch }}
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          base="humble-bundle-keys-$VERSION-${{ matrix.name }}"
+          mkdir -p pkg
+          tar -C dist -czf "pkg/$base.tar.gz" humble-bundle-keys
+
+          # .deb and .rpm
+          nfpm_arch=$([ "$ARCH" = amd64 ] && echo x86_64 || echo arm64)
+          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/nfpm_${NFPM_VERSION}_Linux_${nfpm_arch}.tar.gz" | tar -xz -C /tmp nfpm
+          /tmp/nfpm package -f packaging/linux/nfpm.yaml -p deb -t "pkg/$base.deb"
+          /tmp/nfpm package -f packaging/linux/nfpm.yaml -p rpm -t "pkg/$base.rpm"
+
+          # AppImage
+          app=AppDir
+          mkdir -p "$app/usr/lib" "$app/usr/share/applications" "$app/usr/share/icons/hicolor/512x512/apps"
+          cp -R dist/humble-bundle-keys "$app/usr/lib/"
+          cp packaging/linux/AppRun "$app/"
+          cp packaging/linux/humble-bundle-keys.desktop "$app/"
+          cp packaging/linux/humble-bundle-keys.desktop "$app/usr/share/applications/"
+          cp packaging/icons/icon-512.png "$app/humble-bundle-keys.png"
+          cp packaging/icons/icon-512.png "$app/usr/share/icons/hicolor/512x512/apps/humble-bundle-keys.png"
+          curl -fsSL -o /tmp/appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.appimage_arch }}.AppImage"
+          chmod +x /tmp/appimagetool
+          ARCH=${{ matrix.appimage_arch }} /tmp/appimagetool --no-appstream "$app" "pkg/$base.AppImage"
+
+          # Each package installs or runs, and the app inside passes.
+          sudo apt-get install -y "./pkg/$base.deb"
+          humble-bundle-keys-desktop --self-test
+          rpm -qip "pkg/$base.rpm" > /dev/null
+          chmod +x "pkg/$base.AppImage"
+          "./pkg/$base.AppImage" --self-test
+
+      - name: Sizes
+        shell: bash
+        run: |
+          unpacked=$( [ "$RUNNER_OS" = macOS ] && echo "dist/Humble Bundle Keys.app" || echo dist/humble-bundle-keys )
+          {
+            echo "### ${{ matrix.name }}"
+            echo "- unpacked: $(du -sh "$unpacked" | cut -f1)"
+            for f in pkg/*; do echo "- $(basename "$f"): $(du -h "$f" | cut -f1)"; done
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
           name: humble-bundle-keys-${{ matrix.name }}
-          path: ${{ steps.archive.outputs.file }}
+          path: pkg/*
           if-no-files-found: error
+          compression-level: 0

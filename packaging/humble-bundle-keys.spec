@@ -36,9 +36,28 @@ a = Analysis(  # noqa: F821
     pathex=[str(ROOT)],
     datas=datas,
     hiddenimports=hiddenimports,
-    excludes=["tkinter", "pytest", "ruff", "IPython", "numpy"],
+    excludes=["tkinter", "pytest", "ruff", "IPython", "numpy", "PIL"],
     noarchive=False,
 )
+
+# Linux bundles Qt WebEngine for the window. PyInstaller's QtQml hook pulls in
+# every QML module (Quick3D, Controls, Multimedia...) that nothing here links,
+# plus Chromium UI strings for ~100 locales: about 130 MB unpacked.
+_QT_UNUSED = re.compile(
+    r"PyQt6/Qt6/(qml/|translations/(?!qtwebengine_locales/en-US\.pak$)"
+    r"|lib/libQt6(Quick3D|QuickControls2|QuickDialogs2|QuickTest|Test|QuickVectorImage"
+    r"|QuickTimeline|QuickParticles|QuickEffects|QuickShapes|QuickLayouts|QuickTemplates2"
+    r"|Multimedia|Sensors|SerialPort|TextToSpeech|SpatialAudio|RemoteObjects|StateMachine"
+    r"|ShaderTools|WebEngineQuick|WebChannelQuick|WebSockets|Concurrent|QmlCore"
+    r"|PositioningQuick)[A-Za-z0-9]*\.so)"
+)
+if sys.platform.startswith("linux"):
+    a.binaries = [b for b in a.binaries if not _QT_UNUSED.match(b[0].replace("\\", "/"))]
+    a.datas = [d for d in a.datas if not _QT_UNUSED.match(d[0].replace("\\", "/"))]
+
+ICONS = ROOT / "packaging" / "icons"
+ICON = str(ICONS / ("icon.icns" if sys.platform == "darwin" else "icon.ico"))
+
 pyz = PYZ(a.pure)  # noqa: F821
 
 exe = EXE(  # noqa: F821
@@ -53,6 +72,7 @@ exe = EXE(  # noqa: F821
     codesign_identity=None,
     entitlements_file=None,
     upx=False,
+    icon=ICON,
 )
 
 coll = COLLECT(  # noqa: F821
@@ -67,6 +87,7 @@ if sys.platform == "darwin":
     app = BUNDLE(  # noqa: F821
         coll,
         name=f"{NAME}.app",
+        icon=ICON,
         bundle_identifier="com.github.gfargo.humble-bundle-keys",
         version=VERSION,
         info_plist={

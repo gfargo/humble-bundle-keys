@@ -63,15 +63,25 @@ It shares the CLI's saved session (`~/.humble-bundle-keys/storage_state.json`),
 so signing in once covers both. Export merges into an existing CSV at the
 chosen path, so keys saved earlier are kept.
 
-Standalone builds (no Python needed) come from the **Desktop app** workflow
-for macOS (Apple silicon), Windows and Linux. They aren't code-signed yet:
-macOS Gatekeeper and Windows SmartScreen will warn on first launch (on macOS,
-right-click the app and choose **Open**). To build one yourself:
+Standalone builds (no Python needed) come from the **Desktop app** workflow:
+
+| | Packages |
+|---|---|
+| macOS (Apple silicon, Intel) | `.dmg`, `.zip` |
+| Windows (x64) | installer (`-setup.exe`, no admin needed), portable `.zip` |
+| Linux (x64, arm64) | `.AppImage`, `.deb`, `.rpm`, `.tar.gz` |
+
+They aren't code-signed yet: macOS Gatekeeper and Windows SmartScreen will warn
+on first launch (on macOS, right-click the app and choose **Open**; on Windows,
+**More info → Run anyway**). The `.deb`/`.rpm` install the command
+`humble-bundle-keys-desktop`. To build one yourself:
 
 ```bash
 pip install -e '.[app]'
 pyinstaller packaging/humble-bundle-keys.spec --noconfirm
 ```
+
+See [packaging/README.md](packaging/README.md) for what each package contains.
 
 ## What it does
 
