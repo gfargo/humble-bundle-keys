@@ -44,7 +44,9 @@ _REWRITES: list[tuple[re.Pattern[str], _Rewrite]] = [
     ),
     (
         re.compile(r"^Library path succeeded — (\d+) keys \((\d+) revealed\)$"),
-        lambda m: f"Read {_n(m[1], 'key')}: {m[2]} revealed, {int(m[1]) - int(m[2])} unrevealed.",
+        # The rest are unrevealed or expired; the scan doesn't say which, the
+        # status chips do. So name only the revealed count.
+        lambda m: f"Read {_n(m[1], 'key')}, {m[2]} of them revealed.",
     ),
     (
         re.compile(r"^Library path failed and --scraper=library: (.*)$"),

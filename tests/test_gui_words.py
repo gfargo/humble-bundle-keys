@@ -18,7 +18,7 @@ from humble_bundle_keys.gui import words
         ("Found 1 library entries with a key", "Found 1 key. Reading their details..."),
         (
             "Library path succeeded — 412 keys (390 revealed)",
-            "Read 412 keys: 390 revealed, 22 unrevealed.",
+            "Read 412 keys, 390 of them revealed.",
         ),
         (
             "--browser-claim (Next.js site): month May 2025, up to 100 item(s), "
