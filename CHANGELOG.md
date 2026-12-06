@@ -5,6 +5,12 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Desktop app: the full key split after an export.** After saving (or opening a CSV), the Activity log now says how the keys break down, for example "Saved 12 keys to keys.csv. 6 revealed, 4 unrevealed, 2 expired.", counted the same way as the table's status chips. The scan's own line is now just "Read 12 keys from your library.", since the scan can't tell unrevealed keys from expired ones.
+
 ## [0.8.3] — 2026-12-06
 
 ### Fixed
