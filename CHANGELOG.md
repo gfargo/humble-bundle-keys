@@ -5,6 +5,13 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] — 2026-12-06
+
+### Changed
+
+- **Desktop app: plain-language copy.** The app rewrites the flows' progress lines into plain words (the CLI's own output is unchanged). Errors say what happened and what to do next: no Chrome or Edge, sign-in timed out, Humble's pages changed, or anything else with the path to the run log. Revealing a Choice month is now confirmed in the window *before* any browser opens, naming the month and the number of keys, with **Keep hidden** as the default button. The sign-in hand-off asks for "your 2FA code if Humble asks for one", since accounts can use an authenticator app as well as an emailed code.
+- **Desktop app: the website's look.** Barlow and Barlow Condensed (bundled and inlined, so no network is needed) and the site's stone-and-blueprint palette. Headings are now sentence case, and statuses show as pills. A status line beside the buttons shows the running task with an elapsed timer, then how it ended. There are new loading, empty, no-match and done states. The month picker defaults to the month whose keys expire first. Several labels changed: **Check sign-in**, **Your keys**, the **Store** and **Reveal by** columns, and **Download a browser for the app?**. `--self-test` now checks that the packaged page has its fonts.
+
 ## [0.8.0] — 2026-12-06
 
 ### Added
