@@ -1,0 +1,487 @@
+"""The scan, claim and export flows, callable without the CLI.
+
+The CLI and the desktop GUI both drive these. Nothing here prints or prompts:
+
+- ``report(message)`` receives progress lines written in Rich markup
+  (``[green]done[/]``). The CLI prints them as they are; other front ends can
+  strip the markup with :func:`plain`.
+- ``confirm(message)`` is asked before anything that changes state on
+  Humble's side (revealing or claiming keys). It returns True to go ahead.
+  The CLI asks on the terminal; the GUI shows a dialog.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from playwright.sync_api import Playwright
+
+from humble_bundle_keys.api import ApiError, ApiOptions, ApiScraper, ApiUnsupported
+from humble_bundle_keys.auth import (
+    DEFAULT_STATE_PATH,
+    AuthOptions,
+    get_authenticated_context,
+)
+from humble_bundle_keys.browser_choice import BrowserChoiceClaimer, BrowserClaimOptions
+from humble_bundle_keys.choice import ChoiceClaimer, ChoiceOptions
+from humble_bundle_keys.exporter import drop_repeats, merge_with_existing, write_csv
+from humble_bundle_keys.models import ExtractStats, GameKey
+from humble_bundle_keys.scraper import KeysScraper, ScrapeOptions
+
+Report = Callable[[str], None]
+Confirm = Callable[[str], bool]
+
+# What a reader sees before a state-changing step. The CLI follows it with
+# "Type 'yes' to proceed:".
+MUTATION_WARNING = "This MUTATES STATE on Humble's side"
+
+
+def _quiet(_message: str) -> None:
+    pass
+
+
+def _refuse(_message: str) -> bool:
+    return False
+
+
+def plain(message: str) -> str:
+    """``message`` without its Rich markup."""
+    from rich.text import Text
+
+    return Text.from_markup(message).plain
+
+
+@dataclass
+class RunOptions:
+    """Everything one run needs. Field defaults match the CLI's flag defaults."""
+
+    scraper: str = "auto"  # 'auto', 'api', 'library' or 'dom'
+    storage_state: Path = DEFAULT_STATE_PATH
+    headless: bool = True
+    no_interactive: bool = False
+    force_login: bool = False
+    dry_run: bool = False
+    reveal_keys: bool = True
+    expand_bundles: bool = False
+    polite_delay_ms: int = 800
+    max_pages: int | None = None
+    debug_dir: Path | None = None
+    cache: bool = True
+    cache_ttl_h: float = 6.0
+    clear_cache: bool = False
+    claim_choice: bool = False
+    browser_claim: bool = False
+    membership_only: str | None = None
+    max_claims: int = 100
+    claim_delay_s: float = 3.0
+    # Skip the confirm callback (the CLI's --yes).
+    yes: bool = False
+
+    @property
+    def will_mutate(self) -> bool:
+        return not self.dry_run and (
+            self.reveal_keys or self.claim_choice or self.expand_bundles or self.browser_claim
+        )
+
+
+@dataclass
+class RunResult:
+    rows: list[GameKey]
+    stats: ExtractStats
+    notes: list[str] = field(default_factory=list)
+
+
+def effective_headless(opts: RunOptions, report: Report = _quiet) -> bool:
+    """Headless unless the run changes state.
+
+    Humble's Cloudflare WAF rejects POSTs from headless Chromium, so the
+    reveal/claim phase needs a visible browser window.
+    """
+    if opts.will_mutate and opts.headless:
+        report(
+            "[yellow]Note:[/] Forcing [bold]--no-headless[/] for this run. "
+            "Humble's Cloudflare WAF rejects POSTs from headless Chromium, "
+            "so the reveal/claim phase needs a visible browser window. "
+            "Pass [bold]--no-reveal --dry-run[/] to keep headless."
+        )
+        return False
+    return opts.headless
+
+
+def auth_options(opts: RunOptions, headless: bool) -> AuthOptions:
+    return AuthOptions(
+        storage_state_path=opts.storage_state,
+        headless=headless,
+        no_interactive=opts.no_interactive,
+        force_login=opts.force_login,
+    )
+
+
+def scan(
+    context,
+    mode: str,
+    api_opts: ApiOptions,
+    scrape_opts: ScrapeOptions,
+    report: Report = _quiet,
+):
+    """Run the chosen scraper. ``mode`` is 'auto', 'api', 'library' or 'dom'.
+
+    'auto' tries the API first, then the redesigned library pages, then the
+    DOM scraper. 'api' and 'library' raise when their path fails.
+
+    Returns (rows, stats, api_scraper_or_none). The API scraper is returned
+    when used (so callers can access ``.orders`` for the Choice claim flow);
+    None otherwise.
+    """
+    if mode in ("auto", "api"):
+        try:
+            report("[cyan]Trying JSON API path...[/]")
+            api = ApiScraper(context, api_opts)
+            rows, stats = api.scrape()
+            cache_msg = ""
+            if api_opts.cache is not None:
+                h = api_opts.cache.hits
+                m = api_opts.cache.misses
+                cache_msg = (
+                    f" [dim](cache: {h} served from cache, "
+                    f"{m} fetched fresh)[/]"
+                )
+            report(
+                f"[green]API path succeeded[/] — {stats.total_rows} rows from "
+                f"{stats.bundles_processed} orders{cache_msg}"
+            )
+            return rows, stats, api
+        except (ApiUnsupported, ApiError) as e:
+            if mode == "api":
+                report(f"[red]API path failed and --scraper=api:[/] {e}")
+                raise
+            report(f"[yellow]API path unavailable ({e}).[/]")
+
+    if mode in ("auto", "library"):
+        from humble_bundle_keys.nextjs_choice import LibraryUnavailable, scrape_library
+
+        try:
+            report("[cyan]Reading the redesigned library pages...[/]")
+            rows, stats = scrape_library(context)
+            report(
+                f"[green]Library path succeeded[/] — {stats.total_rows} keys "
+                f"({stats.keys_already_revealed} revealed)"
+            )
+            return rows, stats, None
+        except LibraryUnavailable as e:
+            if mode == "library":
+                report(f"[red]Library path failed and --scraper=library:[/] {e}")
+                raise
+            report(
+                f"[yellow]Library path unavailable ({e}); falling back to DOM scraping.[/]"
+            )
+
+    report("[cyan]Using DOM scraper...[/]")
+    dom = KeysScraper(context, scrape_opts)
+    rows, stats = dom.scrape()
+    return rows, stats, None
+
+
+def collect(
+    playwright: Playwright,
+    opts: RunOptions,
+    report: Report = _quiet,
+    confirm: Confirm = _refuse,
+) -> RunResult:
+    """Sign in, scan, and run any claim phases. Returns the rows found.
+
+    Raises :class:`humble_bundle_keys.auth.AuthError` when no session can be
+    established. Nothing is written to disk except the session and cache.
+    """
+    from humble_bundle_keys._orders_cache import OrderCache
+
+    headless = effective_headless(opts, report)
+    scrape_opts = ScrapeOptions(
+        reveal_keys=opts.reveal_keys and not opts.dry_run,
+        expand_bundles=opts.expand_bundles and not opts.dry_run,
+        dry_run=opts.dry_run,
+        polite_delay_ms=opts.polite_delay_ms,
+        max_pages=opts.max_pages,
+        debug_dir=opts.debug_dir,
+    )
+
+    # Order cache. Cuts ~2 minutes off a 195-order run on a warm cache.
+    cache: OrderCache | None = None
+    if opts.cache:
+        cache = OrderCache(ttl_s=int(opts.cache_ttl_h * 3600))
+    if opts.clear_cache:
+        # Use a temporary always-enabled cache to clear, even if --no-cache.
+        n = OrderCache().clear_all()
+        if n:
+            report(f"[yellow]Cleared {n} cached order file(s).[/]")
+
+    api_opts = ApiOptions(
+        reveal_keys=opts.reveal_keys and not opts.dry_run,
+        dry_run=opts.dry_run,
+        polite_delay_ms=opts.polite_delay_ms,
+        cache=cache,
+    )
+
+    browser, context = get_authenticated_context(playwright, auth_options(opts, headless))
+    try:
+        rows, stats, api = scan(context, opts.scraper, api_opts, scrape_opts, report)
+
+        # Optional second phase: claim Humble Choice subscription games.
+        if opts.claim_choice:
+            if api is None:
+                report(
+                    "[red]--claim-choice requires the API scraper "
+                    "(it needs the order JSON it fetched). Re-run "
+                    "with --scraper api or --scraper auto.[/]"
+                )
+            else:
+                extra_rows = claim_choice(context, api.orders, opts, report, confirm)
+                rows.extend(extra_rows)
+                stats.keys_revealed += len(extra_rows)
+
+        # Optional third phase: drive each membership page in the browser.
+        # Catches games the API can't see (legacy "pick N of M" months
+        # where the menu of available games never appears in tpks).
+        if opts.browser_claim:
+            if api is None and not opts.membership_only:
+                report(
+                    "[red]--browser-claim requires the API scraper "
+                    "(uses its order list to derive membership slugs), or an "
+                    "explicit --membership-only month.[/]"
+                )
+            else:
+                # With --membership-only the new Next.js library pages are
+                # enough; the old order list is only a shortcut.
+                extra_rows, revealed = browser_claim(
+                    context, api.orders if api else [], opts, report, confirm
+                )
+                rows.extend(extra_rows)
+                # The Next.js path also returns keys revealed on earlier runs.
+                stats.keys_revealed += revealed
+    finally:
+        context.close()
+        browser.close()
+    return RunResult(rows=rows, stats=stats)
+
+
+def export(rows: list[GameKey], output: Path, *, merge: bool = False) -> tuple[list[GameKey], int]:
+    """Drop repeats, optionally merge with the CSV at ``output``, and write it.
+
+    Returns the rows written (with ``key_status`` filled in) and their count.
+    """
+    rows = drop_repeats(rows)
+    if merge:
+        rows = merge_with_existing(rows, output)
+    n_written = write_csv(rows, output)
+    return rows, n_written
+
+
+def claim_month(
+    context,
+    opts: RunOptions,
+    report: Report = _quiet,
+    confirm: Confirm = _refuse,
+) -> tuple[list[GameKey], int]:
+    """Claim one Choice month (``opts.membership_only``) on the redesigned site.
+
+    Returns ``(rows, revealed_this_run)``; rows include keys revealed before.
+    """
+    from humble_bundle_keys.nextjs_choice import claim_month as _claim_month
+    from humble_bundle_keys.nextjs_choice import slug_to_display
+
+    slug = (opts.membership_only or "").strip("/")
+    display = slug_to_display(slug)
+    if display is None:
+        report(f"[red]--membership-only {slug!r} is not a month slug like 'october-2026'.[/]")
+        return [], 0
+
+    report(
+        f"\n[bold]--browser-claim (Next.js site):[/] month [cyan]{display}[/], "
+        f"up to [cyan]{opts.max_claims}[/] item(s), "
+        f"--claim-delay-s={opts.claim_delay_s}."
+    )
+    will_reveal = not opts.dry_run and opts.reveal_keys
+    if will_reveal:
+        report(
+            f"[yellow]{MUTATION_WARNING} — revealing a key consumes "
+            "its claim slot for that game.[/]"
+        )
+    if will_reveal and not opts.yes:
+        if not confirm(
+            f"Reveal every unrevealed key in {display}? Revealing a key consumes "
+            "its claim slot for that game."
+        ):
+            report("[yellow]Aborted by user.[/]")
+            return [], 0
+
+    rows, revealed = _claim_month(
+        context,
+        slug,
+        dry_run=opts.dry_run,
+        reveal=opts.reveal_keys,
+        max_claims=opts.max_claims,
+        delay_s=opts.claim_delay_s,
+    )
+    with_keys = sum(1 for row in rows if row.key)
+    report(
+        f"[green]Next.js claim complete:[/] {len(rows)} item(s), "
+        f"{with_keys} key(s) present, {revealed} newly revealed."
+    )
+    return rows, revealed
+
+
+def browser_claim(
+    context,
+    orders,
+    opts: RunOptions,
+    report: Report = _quiet,
+    confirm: Confirm = _refuse,
+) -> tuple[list[GameKey], int]:
+    """Drive each /membership/<slug> page in the actual browser.
+
+    Returns ``(rows, revealed_this_run)``.
+    """
+    from humble_bundle_keys.browser_choice import derive_membership_slug
+
+    candidate_slugs = [
+        s
+        for s in (
+            derive_membership_slug(o.get("product") or {})
+            for o in orders
+            if (o.get("product") or {}).get("category") == "subscriptioncontent"
+        )
+        if s
+    ]
+    candidate_slugs = sorted(set(candidate_slugs))
+
+    # Humble removed the order API in November 2026, so a scheduled run has no
+    # orders to derive slugs from. Drive the new library pages directly.
+    if not candidate_slugs and opts.membership_only:
+        return claim_month(context, opts, report, confirm)
+
+    if opts.membership_only:
+        only = opts.membership_only.strip("/")
+        if only not in candidate_slugs:
+            report(
+                f"[red]--membership-only {only!r} matched no order. "
+                f"Available slugs: {', '.join(candidate_slugs[:10])}"
+                + (f" (and {len(candidate_slugs) - 10} more)" if len(candidate_slugs) > 10 else "")
+                + "[/]"
+            )
+            return [], 0
+        candidate_slugs = [only]
+    if not candidate_slugs:
+        report("[yellow]--browser-claim: no Choice/Monthly orders found.[/]")
+        return [], 0
+
+    report(
+        f"\n[bold]--browser-claim:[/] [cyan]{len(candidate_slugs)}[/] membership "
+        f"page(s) to walk. Will claim up to [cyan]{opts.max_claims}[/] games "
+        f"(--max-claims={opts.max_claims}, "
+        f"--claim-delay-s={opts.claim_delay_s})."
+    )
+    report(
+        f"[yellow]{MUTATION_WARNING} — "
+        "each successful claim consumes a Choice slot for that game. "
+        "You'll see the browser navigate to each membership page; "
+        "the script will click cards itself.[/]"
+    )
+    if not opts.yes and not confirm(
+        f"Claim games on {len(candidate_slugs)} membership page(s)? "
+        "Each claim consumes a Choice slot for that game."
+    ):
+        report("[yellow]Aborted by user.[/]")
+        return [], 0
+
+    claimer = BrowserChoiceClaimer(
+        context,
+        BrowserClaimOptions(
+            dry_run=opts.dry_run,
+            polite_delay_s=opts.claim_delay_s,
+            max_claims=opts.max_claims,
+            only_slug=opts.membership_only,
+        ),
+    )
+    result = claimer.claim_all(orders)
+    n_success = len(result.revealed_keys)
+    n_already = sum(1 for a in result.attempts if a.already_claimed)
+    # Dry-run skips are bookkept as "not success" but aren't real failures.
+    n_dryrun = sum(
+        1 for a in result.attempts if not a.success and "dry-run" in (a.error or "")
+    )
+    n_real_fail = sum(
+        1
+        for a in result.attempts
+        if not a.success and not a.already_claimed and "dry-run" not in (a.error or "")
+    )
+    n_exhausted = sum(1 for a in result.attempts if a.key_exhausted)
+    if opts.dry_run:
+        report(
+            f"[green]Browser claim complete (dry-run):[/] "
+            f"would have attempted {n_dryrun + n_already} cards "
+            f"({n_already} already-claimed, {n_dryrun} would-be-clicks). "
+            f"No state was changed."
+        )
+    else:
+        parts = [f"{n_success} keys revealed"]
+        if n_already:
+            parts.append(f"{n_already} already-claimed")
+        if n_exhausted:
+            parts.append(f"{n_exhausted} keys exhausted (no stock)")
+        fail_minus_exhausted = n_real_fail - n_exhausted
+        if fail_minus_exhausted > 0:
+            parts.append(f"{fail_minus_exhausted} failures")
+        report("[green]Browser claim complete:[/] " + ", ".join(parts) + ".")
+    return result.revealed_keys, n_success
+
+
+def claim_choice(
+    context,
+    orders,
+    opts: RunOptions,
+    report: Report = _quiet,
+    confirm: Confirm = _refuse,
+) -> list[GameKey]:
+    """Drive the Choice claim phase: confirm, claim, return GameKey rows."""
+    from humble_bundle_keys.choice import looks_like_choice_order, unclaimed_choice_tpks
+
+    candidate_count = sum(
+        len(unclaimed_choice_tpks(o)) for o in orders if looks_like_choice_order(o)
+    )
+    if candidate_count == 0:
+        report("[yellow]--claim-choice: no unclaimed Choice games found.[/]")
+        return []
+
+    cap = min(candidate_count, opts.max_claims)
+    report(
+        f"\n[bold]--claim-choice:[/] [cyan]{candidate_count}[/] unclaimed Choice "
+        f"games found. Will claim up to [cyan]{cap}[/] this run "
+        f"(--max-claims={opts.max_claims})."
+    )
+    report(
+        f"[yellow]{MUTATION_WARNING} — "
+        "each claim consumes a Choice slot for that game.[/]"
+    )
+    if not opts.yes and not confirm(
+        f"Claim up to {cap} Choice game(s)? Each claim consumes a Choice slot for that game."
+    ):
+        report("[yellow]Aborted by user.[/]")
+        return []
+
+    claimer = ChoiceClaimer(
+        context,
+        ChoiceOptions(
+            dry_run=opts.dry_run,
+            polite_delay_s=opts.claim_delay_s,
+            max_claims=opts.max_claims,
+        ),
+    )
+    result = claimer.claim_all(orders)
+    report(
+        f"[green]Choice claim complete:[/] "
+        f"{len(result.revealed_keys)} keys revealed, "
+        f"{sum(1 for a in result.attempts if not a.success)} failures."
+    )
+    return result.revealed_keys

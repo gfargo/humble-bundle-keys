@@ -35,6 +35,7 @@ from playwright.sync_api import (
     Page,
     Playwright,
 )
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
@@ -66,6 +67,56 @@ class AuthOptions:
 
 class AuthError(RuntimeError):
     """Raised when we can't establish an authenticated session."""
+
+
+# Installed browsers to try before Playwright's own Chromium, so a packaged app
+# works without the ~150 MB `playwright install chromium` download.
+BROWSER_CHANNELS = ("chrome", "msedge")
+# Set to a channel ("chrome", "msedge", "chrome-beta", ...) to use only that
+# browser, or to "chromium" to skip installed browsers.
+BROWSER_ENV_VAR = "HUMBLE_BROWSER"
+
+# The channel that worked last in this process ("" = Playwright's Chromium).
+_working_channel: str | None = None
+
+
+def _channels_to_try() -> list[str]:
+    choice = os.environ.get(BROWSER_ENV_VAR, "").strip().lower()
+    if choice == "chromium":
+        return [""]
+    if choice:
+        return [choice]
+    if _working_channel is not None:
+        return [_working_channel]
+    return [*BROWSER_CHANNELS, ""]
+
+
+def launch_browser(playwright: Playwright, *, headless: bool) -> Browser:
+    """Launch the user's Chrome or Edge, else Playwright's bundled Chromium.
+
+    Raises AuthError when none of them can start.
+    """
+    global _working_channel
+    failures = []
+    for channel in _channels_to_try():
+        try:
+            if channel:
+                browser = playwright.chromium.launch(headless=headless, channel=channel)
+            else:
+                browser = playwright.chromium.launch(headless=headless)
+        except PlaywrightError as e:
+            first_line = (str(e).strip().splitlines() or [""])[0]
+            log.debug("Could not launch %s: %s", channel or "chromium", first_line)
+            failures.append(f"{channel or 'chromium'}: {first_line}")
+            continue
+        if channel != _working_channel:
+            log.info("Using browser: %s", channel or "Playwright's Chromium")
+        _working_channel = channel
+        return browser
+    raise AuthError(
+        "No browser could be started. Install Google Chrome or Microsoft Edge, "
+        "or run `playwright install chromium`. Tried: " + "; ".join(failures)
+    )
 
 
 def _ensure_state_dir(path: Path) -> None:
@@ -152,7 +203,7 @@ def _interactive_login(playwright: Playwright, state_path: Path) -> None:
     log.info("Opening a browser window for first-time login.")
     log.info("Log in normally — including any 2FA emails — then this will close automatically.")
 
-    browser = playwright.chromium.launch(headless=False)
+    browser = launch_browser(playwright, headless=False)
     context = browser.new_context()
     page = context.new_page()
     page.goto(LOGIN_URL, wait_until="domcontentloaded")
@@ -208,7 +259,7 @@ def get_authenticated_context(
     cookie = os.environ.get("HUMBLE_SESSION_COOKIE", "").strip()
     if cookie:
         log.info("Using HUMBLE_SESSION_COOKIE from environment.")
-        browser = playwright.chromium.launch(headless=options.headless)
+        browser = launch_browser(playwright, headless=options.headless)
         context = _build_context_from_cookie(browser, cookie)
         page = context.new_page()
         if _is_authenticated(page):
@@ -228,7 +279,7 @@ def get_authenticated_context(
         state_path.unlink()
 
     if _state_exists(state_path):
-        browser = playwright.chromium.launch(headless=options.headless)
+        browser = launch_browser(playwright, headless=options.headless)
         try:
             context = browser.new_context(storage_state=str(state_path))
         except Exception as e:
@@ -254,7 +305,7 @@ def get_authenticated_context(
     _interactive_login(playwright, state_path)
 
     # Re-open with the freshly saved state, this time honouring headless.
-    browser = playwright.chromium.launch(headless=options.headless)
+    browser = launch_browser(playwright, headless=options.headless)
     context = browser.new_context(storage_state=str(state_path))
     page = context.new_page()
     if not _is_authenticated(page):

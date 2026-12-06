@@ -1,0 +1,98 @@
+name: Desktop app
+
+# Builds the standalone desktop app (PyInstaller) for macOS arm64, Windows and
+# Linux. Runs on version tags and on pull requests that touch the app; the
+# builds are uploaded as workflow artifacts. Not yet attached to the GitHub
+# release that release.yml creates.
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  pull_request:
+    branches: [main]
+    paths:
+      - "humble_bundle_keys/**"
+      - "packaging/**"
+      - "pyproject.toml"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-14
+          - name: windows-x64
+            os: windows-latest
+          - name: linux-x64
+            os: ubuntu-22.04
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Linux libraries for Qt WebEngine
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
+            libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libnss3 libxcomposite1 libxdamage1 \
+            libxrandr2 libxtst6 libasound2
+
+      - name: Install
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e '.[app]'
+          # pywebview needs a toolkit on Linux; Qt bundles cleanly.
+          if [ "$RUNNER_OS" = "Linux" ]; then pip install 'pywebview[qt]'; fi
+
+      - name: Build
+        run: pyinstaller packaging/humble-bundle-keys.spec --noconfirm
+
+      - name: Smoke test (bundled Playwright starts the installed Chrome)
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            macOS)   exe="dist/Humble Bundle Keys.app/Contents/MacOS/humble-bundle-keys" ;;
+            Windows) exe="dist/humble-bundle-keys/humble-bundle-keys.exe" ;;
+            *)       exe="dist/humble-bundle-keys/humble-bundle-keys" ;;
+          esac
+          "$exe" --self-test
+
+      - name: Archive
+        id: archive
+        shell: bash
+        run: |
+          version=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          base="humble-bundle-keys-${version}-${{ matrix.name }}"
+          cd dist
+          case "$RUNNER_OS" in
+            macOS)   ditto -c -k --keepParent "Humble Bundle Keys.app" "$base.zip"; file="$base.zip" ;;
+            Windows) 7z a -tzip "$base.zip" humble-bundle-keys > /dev/null; file="$base.zip" ;;
+            *)       tar -czf "$base.tar.gz" humble-bundle-keys; file="$base.tar.gz" ;;
+          esac
+          echo "file=dist/$file" >> "$GITHUB_OUTPUT"
+          echo "### ${{ matrix.name }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- archive: $(du -h "$file" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- unpacked: $(du -sh "$( [ "$RUNNER_OS" = macOS ] && echo 'Humble Bundle Keys.app' || echo humble-bundle-keys)" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: humble-bundle-keys-${{ matrix.name }}
+          path: ${{ steps.archive.outputs.file }}
+          if-no-files-found: error

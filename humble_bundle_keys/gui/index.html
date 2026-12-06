@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Humble Bundle Keys</title>
+<style>
+  :root {
+    --bg: #dfdedb;
+    --surface: #d3d2ce;
+    --card: #ecebe8;
+    --ink: #26251e;
+    --muted: #5d5b53;
+    --line: #c4c2bc;
+    --accent: #2456d6;
+    --accent-hover: #1b45b4;
+    --warn: #a3470f;
+    --warn-bg: #f3e2d3;
+    --bad: #9b1c1c;
+    --ok: #2f6b2f;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Ubuntu, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans);
+    display: grid; grid-template-rows: auto auto 1fr; overflow: hidden;
+    -webkit-user-select: none; user-select: none;
+  }
+  header {
+    display: flex; align-items: center; gap: 16px; padding: 14px 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  h1 { font-size: 15px; letter-spacing: .06em; text-transform: uppercase; margin: 0; font-weight: 700; }
+  .version { color: var(--muted); font-size: 12px; }
+  .spacer { flex: 1; }
+  .session { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #9a978f; }
+  .dot.on { background: var(--ok); }
+
+  button {
+    font: inherit; font-weight: 600; border-radius: 6px; padding: 7px 14px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--card); color: var(--ink);
+  }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+  button.link { border: 0; background: none; padding: 0; color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .toolbar {
+    display: flex; align-items: center; gap: 10px; padding: 12px 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  .csv { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .csv b { color: var(--ink); font-weight: 600; }
+
+  .body { display: grid; grid-template-columns: 1fr 300px; min-height: 0; }
+  .main { display: flex; flex-direction: column; min-height: 0; padding: 16px 20px; gap: 16px; overflow: hidden; }
+  aside { border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin: 0; color: var(--muted); font-weight: 700; }
+  .section-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+
+  /* Expiring soon */
+  .expiring { background: var(--warn-bg); border: 1px solid #e2c4a8; border-radius: 8px; padding: 12px 14px; max-height: 34%; display: flex; flex-direction: column; min-height: 0; }
+  .expiring.quiet { background: var(--card); border-color: var(--line); }
+  .expiring ul { list-style: none; margin: 0; padding: 0; overflow: auto; }
+  .expiring li { display: grid; grid-template-columns: 64px 1fr auto; gap: 10px; align-items: center; padding: 5px 0; border-top: 1px solid rgba(0,0,0,.07); }
+  .expiring li:first-child { border-top: 0; }
+  .days { font-weight: 700; color: var(--warn); font-variant-numeric: tabular-nums; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .expiring li.empty { display: block; }
+  .expiring .empty { color: var(--muted); font-size: 13px; }
+  select, input[type=search], input[type=text] {
+    font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--card); color: var(--ink);
+  }
+  .expiring select { padding: 1px 4px; font-size: 12px; }
+
+  /* Table */
+  .results { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .filters { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+  .filters input { flex: 1; min-width: 160px; }
+  .chip { padding: 4px 10px; font-size: 12px; border-radius: 99px; font-weight: 600; }
+  .chip[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .table-wrap { overflow: auto; flex: 1; min-height: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #dcdad5; vertical-align: top; }
+  th { position: sticky; top: 0; background: var(--surface); font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; z-index: 1; }
+  th[aria-sort=ascending]::after { content: " ▲"; font-size: 9px; }
+  th[aria-sort=descending]::after { content: " ▼"; font-size: 9px; }
+  td.platform { text-transform: capitalize; white-space: nowrap; }
+  td.bundle { color: var(--muted); }
+  td.deadline { white-space: nowrap; }
+  .status { font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .status.revealed { color: var(--ok); }
+  .status.unrevealed { color: var(--accent); }
+  .status.expired { color: var(--bad); }
+  .empty-state { padding: 48px 24px; text-align: center; color: var(--muted); }
+  .empty-state strong { display: block; color: var(--ink); font-size: 16px; margin-bottom: 6px; }
+
+  /* Sidebar */
+  .card { padding: 16px; border-bottom: 1px solid var(--line); }
+  .card p { margin: 6px 0 10px; color: var(--muted); font-size: 13px; }
+  .card select, .card input { width: 100%; margin-bottom: 8px; }
+  .card button { width: 100%; }
+  .activity { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 16px; }
+  #log { flex: 1; overflow: auto; font: 12px/1.5 var(--mono); color: var(--muted); margin-top: 8px; -webkit-user-select: text; user-select: text; }
+  #log div { padding: 1px 0; word-break: break-word; }
+  #log .warning { color: var(--warn); }
+  #log .error { color: var(--bad); }
+  .busy-bar { height: 2px; background: transparent; overflow: hidden; }
+  .busy-bar.on { background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: slide 1.2s linear infinite; }
+  @keyframes slide { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+  @media (prefers-reduced-motion: reduce) { .busy-bar.on { animation: none; background: var(--accent); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Humble Bundle Keys</h1>
+  <span class="version" id="version"></span>
+  <span class="spacer"></span>
+  <span class="session"><span class="dot" id="session-dot"></span><span id="session-text">Checking…</span></span>
+  <button id="sign-in">Sign in</button>
+  <button id="sign-out" class="link" hidden>Sign out</button>
+</header>
+
+<div>
+  <div class="toolbar">
+    <button class="primary" id="export">Export my keys</button>
+    <button id="open">Open a CSV…</button>
+    <span class="csv" id="csv"></span>
+  </div>
+  <div class="busy-bar" id="busy-bar"></div>
+</div>
+
+<div class="body">
+  <div class="main">
+    <section class="expiring quiet" id="expiring" aria-labelledby="expiring-h">
+      <div class="section-head">
+        <h2 id="expiring-h">Expiring soon</h2>
+        <span class="sub">unrevealed keys with a reveal deadline in the next
+          <select id="within" aria-label="Days ahead">
+            <option value="7">7</option><option value="30" selected>30</option>
+            <option value="90">90</option><option value="365">365</option>
+          </select> days</span>
+      </div>
+      <ul id="expiring-list"></ul>
+    </section>
+
+    <section class="results" aria-labelledby="results-h">
+      <div class="filters">
+        <h2 id="results-h">Keys</h2>
+        <input type="search" id="search" placeholder="Filter by title or bundle" aria-label="Filter">
+        <button class="chip" data-status="all" aria-pressed="true">All <span></span></button>
+        <button class="chip" data-status="revealed" aria-pressed="false">Revealed <span></span></button>
+        <button class="chip" data-status="unrevealed" aria-pressed="false">Unrevealed <span></span></button>
+        <button class="chip" data-status="expired" aria-pressed="false">Expired <span></span></button>
+      </div>
+      <div class="table-wrap" id="table-wrap">
+        <table>
+          <thead><tr>
+            <th data-key="title" aria-sort="ascending">Title</th>
+            <th data-key="platform">Platform</th>
+            <th data-key="bundle">Bundle</th>
+            <th data-key="status">Status</th>
+            <th data-key="deadline">Deadline</th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <div class="empty-state" id="empty">
+          <strong>No keys loaded yet</strong>
+          Export my keys reads your whole Humble library and saves it as a CSV.
+          It only reads: nothing is revealed or claimed.
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <aside>
+    <div class="card">
+      <h2>Reveal a Choice month</h2>
+      <p>Opens a browser window and reveals each unrevealed key of one Humble Choice
+        month, then saves them to your CSV. Revealing uses up that game's claim, so
+        you'll be asked to confirm first.</p>
+      <select id="month" aria-label="Month"></select>
+      <input type="text" id="month-other" placeholder="e.g. may-2025" aria-label="Other month" hidden>
+      <button id="reveal">Reveal this month…</button>
+    </div>
+    <div class="activity">
+      <h2>Activity</h2>
+      <div id="log" aria-live="polite"></div>
+    </div>
+  </aside>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const S = { rows: [], status: "all", query: "", within: 30, sort: "title", dir: 1, busy: false };
+const api = () => window.pywebview.api;
+
+window.hbk = {
+  log(text, level) {
+    const line = document.createElement("div");
+    line.className = level || "info";
+    line.textContent = text;
+    const log = $("log");
+    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+    log.appendChild(line);
+    while (log.childNodes.length > 500) log.removeChild(log.firstChild);
+    if (atBottom) log.scrollTop = log.scrollHeight;
+  },
+};
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+function setBusy(on, button, label) {
+  S.busy = on;
+  $("busy-bar").classList.toggle("on", on);
+  for (const b of document.querySelectorAll("#export, #open, #sign-in, #sign-out, #reveal, .reveal-month")) b.disabled = on;
+  if (button) {
+    if (on) { button.dataset.label = button.textContent; button.textContent = label; }
+    else if (button.dataset.label) button.textContent = button.dataset.label;
+  }
+}
+
+async function action(button, label, call) {
+  if (S.busy) return;
+  setBusy(true, button, label);
+  try {
+    const r = await call();
+    if (r && r.ok === false && !r.cancelled) hbk.log(r.error || "Something went wrong.", "error");
+    if (r && r.rows) setRows(r);
+    if (r && "signed_in" in r) renderStatus(r);
+    return r;
+  } catch (e) {
+    hbk.log(String(e), "error");
+  } finally {
+    setBusy(false, button);
+  }
+}
+
+function renderStatus(st) {
+  if (st.version) $("version").textContent = "v" + st.version;
+  $("session-dot").classList.toggle("on", st.signed_in);
+  $("session-text").textContent = st.signed_in ? `Signed in (session saved ${st.session_saved})` : "Not signed in";
+  $("sign-in").textContent = st.signed_in ? "Check session" : "Sign in";
+  $("sign-out").hidden = !st.signed_in;
+}
+
+function setRows(r) {
+  S.rows = r.rows || [];
+  $("csv").innerHTML = r.csv_path ? `Saving to <b>${esc(r.csv_path)}</b>` : "";
+  render();
+}
+
+function render() {
+  renderExpiring();
+  renderMonths();
+  renderTable();
+}
+
+function renderExpiring() {
+  const soon = S.rows
+    .filter((r) => r.days_left !== null && r.days_left <= S.within)
+    .sort((a, b) => a.deadline.localeCompare(b.deadline));
+  const box = $("expiring");
+  box.classList.toggle("quiet", soon.length === 0);
+  const list = $("expiring-list");
+  if (!S.rows.length) { list.innerHTML = `<li class="empty">Export or open a CSV to check deadlines.</li>`; return; }
+  if (!soon.length) {
+    const unrevealed = S.rows.filter((r) => r.status === "unrevealed").length;
+    list.innerHTML = `<li class="empty">Nothing due in the next ${S.within} days (${unrevealed} unrevealed in total).</li>`;
+    return;
+  }
+  list.innerHTML = soon.map((r) => `
+    <li>
+      <span class="days">${r.days_left === 0 ? "today" : r.days_left + (r.days_left === 1 ? " day" : " days")}</span>
+      <span><div>${esc(r.title)}</div><div class="sub">${esc(r.bundle)} · reveal by ${esc(r.deadline)}</div></span>
+      ${r.month ? `<button class="link reveal-month" data-month="${esc(r.month)}">Reveal month…</button>` : "<span></span>"}
+    </li>`).join("");
+  for (const b of list.querySelectorAll(".reveal-month")) {
+    b.disabled = S.busy;
+    b.onclick = () => reveal(b.dataset.month, b);
+  }
+}
+
+function renderMonths() {
+  const counts = new Map();
+  for (const r of S.rows) if (r.month) counts.set(r.month, (counts.get(r.month) || 0) + 1);
+  const order = (slug) => { const [m, y] = slug.split("-"); return y * 12 + MONTHS.indexOf(m); };
+  const months = [...counts.keys()].sort((a, b) => order(b) - order(a));
+  const sel = $("month");
+  const prev = sel.value;
+  sel.innerHTML = months.map((m) => `<option value="${m}">${label(m)} — ${counts.get(m)} unrevealed</option>`).join("")
+    + `<option value="__other">Another month…</option>`;
+  if (prev !== "__other" && months.includes(prev)) sel.value = prev;
+  else if (prev === "__other" && $("month-other").value) sel.value = prev;
+  $("month-other").hidden = sel.value !== "__other";
+}
+const MONTHS = ["january","february","march","april","may","june","july","august","september","october","november","december"];
+const label = (slug) => { const [m, y] = slug.split("-"); return m[0].toUpperCase() + m.slice(1) + " " + y; };
+
+const STATUS_ORDER = { expired: 0, unrevealed: 1, revealed: 2 };
+function renderTable() {
+  const q = S.query.toLowerCase();
+  const counts = { all: S.rows.length, revealed: 0, unrevealed: 0, expired: 0 };
+  for (const r of S.rows) counts[r.status] = (counts[r.status] || 0) + 1;
+  for (const chip of document.querySelectorAll(".chip")) {
+    chip.querySelector("span").textContent = S.rows.length ? counts[chip.dataset.status] : "";
+    chip.setAttribute("aria-pressed", chip.dataset.status === S.status);
+  }
+  let rows = S.rows.filter((r) =>
+    (S.status === "all" || r.status === S.status) &&
+    (!q || r.title.toLowerCase().includes(q) || r.bundle.toLowerCase().includes(q)));
+  const k = S.sort;
+  rows = rows.slice().sort((a, b) => {
+    const va = k === "status" ? STATUS_ORDER[a.status] : (a[k] || "");
+    const vb = k === "status" ? STATUS_ORDER[b.status] : (b[k] || "");
+    if (va < vb) return -S.dir;
+    if (va > vb) return S.dir;
+    return a.title.localeCompare(b.title);
+  });
+  for (const th of document.querySelectorAll("th")) {
+    th.setAttribute("aria-sort", th.dataset.key === k ? (S.dir > 0 ? "ascending" : "descending") : "none");
+  }
+  $("empty").hidden = S.rows.length > 0;
+  $("rows").innerHTML = rows.map((r) => `
+    <tr>
+      <td>${esc(r.title)}</td>
+      <td class="platform">${esc(r.platform)}</td>
+      <td class="bundle">${esc(r.bundle)}</td>
+      <td><span class="status ${r.status}">${r.status}</span></td>
+      <td class="sub deadline">${esc(r.deadline)}</td>
+    </tr>`).join("");
+}
+
+async function reveal(slug, button) {
+  if (slug === "__other") slug = $("month-other").value.trim();
+  if (!slug) { hbk.log("Pick a month first.", "warning"); return; }
+  const r = await action(button || $("reveal"), "Revealing…", () => api().reveal_month(slug));
+  if (r && r.ok && r.revealed !== undefined) hbk.log(`${r.revealed} key(s) newly revealed.`);
+}
+
+function wire() {
+  $("sign-in").onclick = (e) => action(e.target, "Waiting for sign-in…", () => api().sign_in());
+  $("sign-out").onclick = (e) => action(e.target, "…", () => api().sign_out());
+  $("export").onclick = (e) => action(e.target, "Exporting…", async () => {
+    const r = await api().export_keys();
+    const st = await api().status();
+    renderStatus(st);
+    return r;
+  });
+  $("open").onclick = (e) => action(e.target, "Opening…", () => api().open_csv());
+  $("reveal").onclick = () => reveal($("month").value);
+  $("month").onchange = () => { $("month-other").hidden = $("month").value !== "__other"; };
+  $("within").onchange = () => { S.within = Number($("within").value); renderExpiring(); };
+  $("search").oninput = () => { S.query = $("search").value; renderTable(); };
+  for (const chip of document.querySelectorAll(".chip")) chip.onclick = () => { S.status = chip.dataset.status; renderTable(); };
+  for (const th of document.querySelectorAll("th")) th.onclick = () => {
+    if (S.sort === th.dataset.key) S.dir = -S.dir; else { S.sort = th.dataset.key; S.dir = 1; }
+    renderTable();
+  };
+}
+
+window.addEventListener("pywebviewready", async () => {
+  wire();
+  renderStatus(await api().status());
+  render();
+  const r = await api().load_last();
+  if (r && r.rows) setRows(r);
+});
+</script>
+</body>
+</html>

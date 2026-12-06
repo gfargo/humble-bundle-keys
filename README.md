@@ -17,7 +17,10 @@ It does NOT log into Steam. It stays inside humblebundle.com so the security mod
 
 ## Quick start
 
-Requires **Python 3.10+** and **Chromium** (auto-installed via Playwright).
+Requires **Python 3.10+** and a Chromium browser. The tool uses your installed
+**Google Chrome** or **Microsoft Edge** when it finds one; otherwise run
+`playwright install chromium` (below). Set `HUMBLE_BROWSER=chromium` to always
+use Playwright's Chromium, or `HUMBLE_BROWSER=msedge` to pick Edge.
 
 ```bash
 # Install (using uv, recommended):
@@ -44,6 +47,31 @@ humble-bundle-keys --browser-claim --max-claims 200 -v
 After the run, your CSV is at `./humble-bundle-keys.csv` and a full DEBUG-level log is at `~/.humble-bundle-keys/runs/run-<timestamp>.log`.
 
 ---
+
+## Desktop app (preview)
+
+A small window for the common jobs: sign in, export every key to a CSV, see
+which unrevealed keys are close to their reveal deadline, and (after a
+confirmation) reveal one Humble Choice month. Everything else stays in the CLI.
+
+```bash
+pip install 'humble-bundle-keys[gui]'    # Linux: also pip install 'pywebview[qt]'
+humble-bundle-keys gui
+```
+
+It shares the CLI's saved session (`~/.humble-bundle-keys/storage_state.json`),
+so signing in once covers both. Export merges into an existing CSV at the
+chosen path, so keys saved earlier are kept.
+
+Standalone builds (no Python needed) come from the **Desktop app** workflow
+for macOS (Apple silicon), Windows and Linux. They aren't code-signed yet:
+macOS Gatekeeper and Windows SmartScreen will warn on first launch (on macOS,
+right-click the app and choose **Open**). To build one yourself:
+
+```bash
+pip install -e '.[app]'
+pyinstaller packaging/humble-bundle-keys.spec --noconfirm
+```
 
 ## What it does
 
