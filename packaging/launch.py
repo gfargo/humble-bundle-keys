@@ -79,11 +79,11 @@ def _qt_render_test() -> str:
 
 def page_test() -> int:
     """The window's page builds with every font inlined (a build can drop data files)."""
-    from humble_bundle_keys.gui.app import _FACES, page_html
+    from humble_bundle_keys.gui.page import FACES, page_html
 
     fonts = page_html().count("data:font/woff2")
-    if fonts != len(_FACES):
-        raise RuntimeError(f"Only {fonts} of {len(_FACES)} fonts were bundled")
+    if fonts != len(FACES):
+        raise RuntimeError(f"Only {fonts} of {len(FACES)} fonts were bundled")
     return fonts
 
 

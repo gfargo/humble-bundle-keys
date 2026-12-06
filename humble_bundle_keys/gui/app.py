@@ -7,7 +7,6 @@ call on its own thread, so Playwright's sync API is safe to use inside them.
 
 from __future__ import annotations
 
-import base64
 import json
 import logging
 import threading
@@ -30,23 +29,16 @@ from humble_bundle_keys.auth import (
 )
 from humble_bundle_keys.exporter import drop_repeats, read_csv
 from humble_bundle_keys.gui import words
+from humble_bundle_keys.gui.page import month_slug, page_html
 from humble_bundle_keys.gui.rows import choice_slug, row_json
 from humble_bundle_keys.models import GameKey
 
 log = logging.getLogger(__name__)
 
-PAGE = Path(__file__).with_name("index.html")
-FONTS = Path(__file__).with_name("fonts")
-# The website's faces (SIL Open Font License; see fonts/README.md).
-_FACES = [
-    ("Barlow", 400, "barlow-400.woff2"),
-    ("Barlow", 500, "barlow-500.woff2"),
-    ("Barlow", 600, "barlow-600.woff2"),
-    ("Barlow Condensed", 700, "barlow-condensed-700.woff2"),
-]
 LOG_DIR = DEFAULT_STATE_DIR / "runs"
 LOG_RETENTION = 20
 SETTINGS_PATH = DEFAULT_STATE_DIR / "gui.json"
+
 
 class _ToWindow(logging.Handler):
     """Forward the package's INFO log lines to the page's activity log."""
@@ -112,9 +104,7 @@ class Api:
             return False
         # The app asks before it starts (see reveal_prompt), so the flows only
         # get here for something the app didn't ask about. Say no unless agreed.
-        return bool(
-            self._window.create_confirmation_dialog("Change your Humble account?", message)
-        )
+        return bool(self._window.create_confirmation_dialog("Change your Humble account?", message))
 
     def _offer_chromium(self) -> bool:
         """No Chrome or Edge here: offer Playwright's Chromium, and fetch it if asked."""
@@ -232,7 +222,7 @@ class Api:
         """What the page asks before revealing a month: title, body, button."""
         from humble_bundle_keys.nextjs_choice import slug_to_display
 
-        slug = _month_slug(slug)
+        slug = month_slug(slug)
         display = slug_to_display(slug)
         if display is None:
             return {"ok": False, "error": _not_a_month(slug)}
@@ -249,7 +239,7 @@ class Api:
         """Reveal the unrevealed keys of one Choice month, once the page has asked."""
         from humble_bundle_keys.nextjs_choice import slug_to_display
 
-        slug = _month_slug(slug)
+        slug = month_slug(slug)
         if slug_to_display(slug) is None:
             return {"ok": False, "error": _not_a_month(slug)}
         if not confirmed:
@@ -332,29 +322,8 @@ class Api:
         self._save_settings()
 
 
-def page_html() -> str:
-    """index.html with the fonts inlined: the window loads it as a string, so
-    relative URLs would not resolve, and the app must not need the network."""
-    faces = []
-    for family, weight, name in _FACES:
-        try:
-            data = base64.b64encode((FONTS / name).read_bytes()).decode("ascii")
-        except OSError:
-            continue  # the system face takes over
-        faces.append(
-            f"@font-face{{font-family:'{family}';font-weight:{weight};font-style:normal;"
-            f"src:url(data:font/woff2;base64,{data}) format('woff2');}}"
-        )
-    return PAGE.read_text(encoding="utf-8").replace("/*FONTS*/", "\n".join(faces), 1)
-
-
-def _month_slug(text: str) -> str:
-    """'May 2025', 'may-2025' or '/may-2025/' -> 'may-2025'."""
-    return "-".join((text or "").strip().strip("/").lower().split())
-
-
 def _not_a_month(slug: str) -> str:
-    return f"\"{slug}\" isn't a month. Type a month and year, like May 2025."
+    return f'"{slug}" isn\'t a month. Type a month and year, like May 2025.'
 
 
 def _short_date(when: datetime) -> str:

@@ -88,10 +88,10 @@ def test_reveal_prompt_names_the_month_and_count():
 
 
 def test_page_inlines_every_font():
-    from humble_bundle_keys.gui.app import _FACES, _month_slug, page_html
+    from humble_bundle_keys.gui.page import FACES, month_slug, page_html
 
     html = page_html()
-    assert html.count("data:font/woff2") == len(_FACES)
+    assert html.count("data:font/woff2") == len(FACES)
     assert "/*FONTS*/" not in html
-    assert _month_slug(" May 2025 ") == "may-2025"
-    assert _month_slug("/may-2025/") == "may-2025"
+    assert month_slug(" May 2025 ") == "may-2025"
+    assert month_slug("/may-2025/") == "may-2025"

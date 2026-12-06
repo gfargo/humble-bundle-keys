@@ -43,8 +43,7 @@ _REWRITES: list[tuple[re.Pattern[str], _Rewrite]] = [
     ),
     (
         re.compile(r"^Library path succeeded — (\d+) keys \((\d+) revealed\)$"),
-        lambda m: f"Read {_n(m[1], 'key')}: {m[2]} revealed, "
-        f"{int(m[1]) - int(m[2])} unrevealed.",
+        lambda m: f"Read {_n(m[1], 'key')}: {m[2]} revealed, {int(m[1]) - int(m[2])} unrevealed.",
     ),
     (
         re.compile(r"^Library path failed and --scraper=library: (.*)$"),
@@ -53,8 +52,9 @@ _REWRITES: list[tuple[re.Pattern[str], _Rewrite]] = [
     # Revealing one Choice month.
     (
         re.compile(r"^--browser-claim \(Next\.js site\): month (.+?), up to .*$"),
-        lambda m: f"Revealing {m[1]}. Leave the browser window open; "
-        "it closes by itself when it's done.",
+        lambda m: (
+            f"Revealing {m[1]}. Leave the browser window open; it closes by itself when it's done."
+        ),
     ),
     (re.compile(r"^This MUTATES STATE on Humble's side"), None),
     (re.compile(r"^Note: Forcing --no-headless"), None),
@@ -71,10 +71,11 @@ _REWRITES: list[tuple[re.Pattern[str], _Rewrite]] = [
         lambda m: f"{m[1]}: expired before it was revealed. Skipped.",
     ),
     (
-        re.compile(r"^Next\.js claim complete: (\d+) item\(s\), (\d+) key\(s\) present, "
-                   r"(\d+) newly revealed\.$"),
-        lambda m: f"Done: {_n(m[3], 'key')} newly revealed. "
-        f"{m[2]} of {m[1]} games now have a key.",
+        re.compile(
+            r"^Next\.js claim complete: (\d+) item\(s\), (\d+) key\(s\) present, "
+            r"(\d+) newly revealed\.$"
+        ),
+        lambda m: f"Done: {_n(m[3], 'key')} newly revealed. {m[2]} of {m[1]} games now have a key.",
     ),
     (re.compile(r"^Aborted by user\.$"), "Cancelled. Nothing was revealed."),
     # Browser choice.
