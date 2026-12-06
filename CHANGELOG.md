@@ -5,6 +5,12 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.3] — 2026-12-06
+
+### Fixed
+
+- **Desktop app: the export summary counted expired keys as unrevealed.** "Read 12 keys: 6 revealed, 6 unrevealed" disagreed with the status filters (4 unrevealed, 2 expired), because the scan reports only a total and a revealed count. The line now reads "Read 12 keys, 6 of them revealed."; the filters give the exact split.
+
 ## [0.8.2] — 2026-12-06
 
 ### Fixed
