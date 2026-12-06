@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Humble Bundle Keys
+GenericName=Key exporter
+Comment=Export every key in your Humble Bundle library to a CSV
+Exec=humble-bundle-keys-desktop
+Icon=humble-bundle-keys
+Terminal=false
+Categories=Game;Utility;
+Keywords=humble;steam;keys;csv;
+StartupWMClass=humble-bundle-keys

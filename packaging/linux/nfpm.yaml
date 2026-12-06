@@ -1,0 +1,48 @@
+# .deb and .rpm packages, built by nfpm from the PyInstaller folder.
+# The workflow sets VERSION and ARCH (amd64 / arm64) in the environment.
+name: humble-bundle-keys-desktop
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: utils
+priority: optional
+maintainer: Griffen Fargo <gfargo@users.noreply.github.com>
+description: |
+  Desktop app for humble-bundle-keys: export every key in your
+  Humble Bundle library to a CSV. Unofficial; not affiliated with
+  Humble Bundle.
+homepage: https://humble-bundle-keys.griffen.codes
+license: MIT
+
+contents:
+  - src: dist/humble-bundle-keys/
+    dst: /opt/humble-bundle-keys/
+    type: tree
+  - src: /opt/humble-bundle-keys/humble-bundle-keys
+    dst: /usr/bin/humble-bundle-keys-desktop
+    type: symlink
+  - src: packaging/linux/humble-bundle-keys.desktop
+    dst: /usr/share/applications/humble-bundle-keys.desktop
+  - src: packaging/icons/icon-512.png
+    dst: /usr/share/icons/hicolor/512x512/apps/humble-bundle-keys.png
+
+# Qt is bundled; these are the X11/GL/NSS libraries it loads from the system.
+depends:
+  - libegl1
+  - libgl1
+  - libnss3
+  - libxkbcommon-x11-0
+  - libxcb-cursor0
+  - libxcb-icccm4
+  - libxcb-keysyms1
+  - libxcb-shape0
+overrides:
+  rpm:
+    depends:
+      - mesa-libEGL
+      - mesa-libGL
+      - nss
+      - libxkbcommon-x11
+      - xcb-util-cursor
+      - xcb-util-wm
+      - xcb-util-keysyms

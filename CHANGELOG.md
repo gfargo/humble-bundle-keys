@@ -5,6 +5,17 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Desktop app (preview): `humble-bundle-keys gui`.** A pywebview window with Sign in, Export my keys (the whole-library scan, saved where you choose and merged with any CSV already there), a results table with the expiring-soon list on top, and Reveal a Choice month behind a confirmation dialog. Install with the new `[gui]` extra. `packaging/humble-bundle-keys.spec` builds a standalone app with PyInstaller, and the new **Desktop app** workflow packages it on version tags and attaches the packages (with a SHA256SUMS file) to the GitHub release: `.dmg`/`.zip` for macOS arm64 and x64, an installer and a portable `.zip` for Windows x64, and `.AppImage`/`.deb`/`.rpm`/`.tar.gz` for Linux x64 and arm64. Each package is installed or run and smoke-tested on its runner. The app has an icon (the website's key glyph). On a computer with neither Chrome nor Edge, the app offers to download Playwright's Chromium itself.
+
+### Changed
+
+- **Your installed Chrome or Edge is used first.** Every browser launch tries Playwright's `chrome` and `msedge` channels before its own Chromium, so `playwright install chromium` is only needed when neither is installed. `HUMBLE_BROWSER=chromium` (or `msedge`, `chrome-beta`, ...) picks one.
+- **The scan, claim and export flows moved to `humble_bundle_keys/flows.py`.** They report progress through a callback and ask before changing anything on Humble through a confirm callback; the CLI keeps its `Type 'yes' to proceed` prompt and prints the same output as before.
+
 ## [0.7.2] — 2026-12-05
 
 ### Fixed

@@ -25,6 +25,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
@@ -35,6 +37,7 @@ from playwright.sync_api import (
     Page,
     Playwright,
 )
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
@@ -66,6 +69,91 @@ class AuthOptions:
 
 class AuthError(RuntimeError):
     """Raised when we can't establish an authenticated session."""
+
+
+class NoBrowserError(AuthError):
+    """No Chrome, Edge or Playwright Chromium could be started."""
+
+
+# Installed browsers to try before Playwright's own Chromium, so a packaged app
+# works without the ~150 MB `playwright install chromium` download.
+BROWSER_CHANNELS = ("chrome", "msedge")
+# Set to a channel ("chrome", "msedge", "chrome-beta", ...) to use only that
+# browser, or to "chromium" to skip installed browsers.
+BROWSER_ENV_VAR = "HUMBLE_BROWSER"
+
+# The channel that worked last in this process ("" = Playwright's Chromium).
+_working_channel: str | None = None
+
+
+def _channels_to_try() -> list[str]:
+    choice = os.environ.get(BROWSER_ENV_VAR, "").strip().lower()
+    if choice == "chromium":
+        return [""]
+    if choice:
+        return [choice]
+    if _working_channel is not None:
+        return [_working_channel]
+    return [*BROWSER_CHANNELS, ""]
+
+
+def launch_browser(playwright: Playwright, *, headless: bool) -> Browser:
+    """Launch the user's Chrome or Edge, else Playwright's bundled Chromium.
+
+    Raises AuthError when none of them can start.
+    """
+    global _working_channel
+    failures = []
+    for channel in _channels_to_try():
+        try:
+            if channel:
+                browser = playwright.chromium.launch(headless=headless, channel=channel)
+            else:
+                browser = playwright.chromium.launch(headless=headless)
+        except PlaywrightError as e:
+            first_line = (str(e).strip().splitlines() or [""])[0]
+            log.debug("Could not launch %s: %s", channel or "chromium", first_line)
+            failures.append(f"{channel or 'chromium'}: {first_line}")
+            continue
+        if channel != _working_channel:
+            log.info("Using browser: %s", channel or "Playwright's Chromium")
+        _working_channel = channel
+        return browser
+    raise NoBrowserError(
+        "No browser could be started. Install Google Chrome or Microsoft Edge, "
+        "or run `playwright install chromium`. Tried: " + "; ".join(failures)
+    )
+
+
+def default_browsers_path() -> Path:
+    """Where `playwright install` puts browsers on this OS."""
+    if sys.platform == "win32":
+        local = os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
+        return Path(local) / "ms-playwright"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Caches" / "ms-playwright"
+    return Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "ms-playwright"
+
+
+def install_chromium() -> None:
+    """Download Playwright's Chromium with the bundled driver.
+
+    The same as `playwright install chromium`, for builds (the desktop app)
+    that ship no `playwright` command. Raises AuthError if the download fails.
+    """
+    from playwright._impl._driver import compute_driver_executable, get_driver_env
+
+    log.info("Downloading Chromium for Playwright (about 150 MB)...")
+    done = subprocess.run(
+        [*compute_driver_executable(), "install", "chromium"],
+        env=get_driver_env(),
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode != 0:
+        detail = (done.stderr or done.stdout).strip().splitlines()[-1:] or ["no output"]
+        raise AuthError(f"Downloading Chromium failed: {detail[0]}")
+    log.info("Chromium downloaded.")
 
 
 def _ensure_state_dir(path: Path) -> None:
@@ -152,7 +240,7 @@ def _interactive_login(playwright: Playwright, state_path: Path) -> None:
     log.info("Opening a browser window for first-time login.")
     log.info("Log in normally — including any 2FA emails — then this will close automatically.")
 
-    browser = playwright.chromium.launch(headless=False)
+    browser = launch_browser(playwright, headless=False)
     context = browser.new_context()
     page = context.new_page()
     page.goto(LOGIN_URL, wait_until="domcontentloaded")
@@ -208,7 +296,7 @@ def get_authenticated_context(
     cookie = os.environ.get("HUMBLE_SESSION_COOKIE", "").strip()
     if cookie:
         log.info("Using HUMBLE_SESSION_COOKIE from environment.")
-        browser = playwright.chromium.launch(headless=options.headless)
+        browser = launch_browser(playwright, headless=options.headless)
         context = _build_context_from_cookie(browser, cookie)
         page = context.new_page()
         if _is_authenticated(page):
@@ -228,7 +316,7 @@ def get_authenticated_context(
         state_path.unlink()
 
     if _state_exists(state_path):
-        browser = playwright.chromium.launch(headless=options.headless)
+        browser = launch_browser(playwright, headless=options.headless)
         try:
             context = browser.new_context(storage_state=str(state_path))
         except Exception as e:
@@ -254,7 +342,7 @@ def get_authenticated_context(
     _interactive_login(playwright, state_path)
 
     # Re-open with the freshly saved state, this time honouring headless.
-    browser = playwright.chromium.launch(headless=options.headless)
+    browser = launch_browser(playwright, headless=options.headless)
     context = browser.new_context(storage_state=str(state_path))
     page = context.new_page()
     if not _is_authenticated(page):

@@ -124,6 +124,29 @@ def drop_repeats(rows: Iterable[GameKey]) -> list[GameKey]:
     return list(by_id.values())
 
 
+def read_csv(path: Path) -> list[GameKey]:
+    """Read a CSV this tool wrote (any version) back into rows."""
+    rows = []
+    with path.open("r", encoding="utf-8", newline="") as f:
+        for r in csv.DictReader(f):
+            rows.append(
+                GameKey(
+                    game_title=r.get("game_title", ""),
+                    platform=r.get("platform", ""),
+                    key=r.get("key", ""),
+                    bundle_name=r.get("bundle_name", ""),
+                    bundle_date=r.get("bundle_date", ""),
+                    redemption_deadline=r.get("redemption_deadline", ""),
+                    redeemed_on_humble=(r.get("redeemed_on_humble") or "false").lower() == "true",
+                    os_support=r.get("os_support", ""),
+                    humble_url=r.get("humble_url", ""),
+                    # Absent in CSVs written before 0.7; _enrich recomputes it.
+                    key_status=r.get("key_status") or "",
+                )
+            )
+    return rows
+
+
 def merge_with_existing(
     new_rows: Iterable[GameKey],
     existing_path: Path,
@@ -139,23 +162,8 @@ def merge_with_existing(
         return new_rows
 
     existing: dict[tuple[str, str, str], GameKey] = {}
-    with existing_path.open("r", encoding="utf-8", newline="") as f:
-        reader = csv.DictReader(f)
-        for r in reader:
-            gk = GameKey(
-                game_title=r.get("game_title", ""),
-                platform=r.get("platform", ""),
-                key=r.get("key", ""),
-                bundle_name=r.get("bundle_name", ""),
-                bundle_date=r.get("bundle_date", ""),
-                redemption_deadline=r.get("redemption_deadline", ""),
-                redeemed_on_humble=r.get("redeemed_on_humble", "false").lower() == "true",
-                os_support=r.get("os_support", ""),
-                humble_url=r.get("humble_url", ""),
-                # Absent in CSVs written before 0.7; _enrich recomputes it.
-                key_status=r.get("key_status") or "",
-            )
-            existing[_identity(gk)] = gk
+    for gk in read_csv(existing_path):
+        existing[_identity(gk)] = gk
 
     by_key = {
         gk.key: key_id
