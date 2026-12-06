@@ -16,6 +16,12 @@ installer and the `.deb` are installed, the AppImage is run, and the app
 inside runs `--self-test` (Playwright starts a browser and loads a page; on
 Linux Qt WebEngine also renders a page offscreen).
 
+On a version tag, the workflow's `release` job attaches every package and a
+`humble-bundle-keys-<version>-desktop-SHA256SUMS.txt` to that tag's GitHub
+release. `release.yml` creates the release after the PyPI upload; the
+`release` job waits for it (up to 30 minutes) and then uploads with
+`--clobber`, so re-running the job replaces the files.
+
 ## Files
 
 - `launch.py`: entry point, `--self-test` and `--install-browser`.

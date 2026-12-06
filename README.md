@@ -63,7 +63,8 @@ It shares the CLI's saved session (`~/.humble-bundle-keys/storage_state.json`),
 so signing in once covers both. Export merges into an existing CSV at the
 chosen path, so keys saved earlier are kept.
 
-Standalone builds (no Python needed) come from the **Desktop app** workflow:
+Standalone builds (no Python needed) are attached to each
+[GitHub release](https://github.com/gfargo/humble-bundle-keys/releases/latest):
 
 | | Packages |
 |---|---|

@@ -8,8 +8,9 @@ name: Desktop app
 #
 # Every package is smoke-tested on the runner that built it. Runs on version
 # tags and on pull requests that touch the app; the packages are uploaded as
-# workflow artifacts. Not yet attached to the GitHub release that release.yml
-# creates. The builds are unsigned (see packaging/README.md).
+# workflow artifacts. On a version tag the `release` job then attaches them,
+# with a SHA256SUMS file, to the GitHub release that release.yml creates. The
+# builds are unsigned (see packaging/README.md).
 on:
   push:
     tags:
@@ -187,7 +188,7 @@ jobs:
             echo "### ${{ matrix.name }}"
             echo "- unpacked: $(du -sh "$unpacked" | cut -f1)"
             for f in pkg/*; do echo "- $(basename "$f"): $(du -h "$f" | cut -f1)"; done
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -195,3 +196,40 @@ jobs:
           path: pkg/*
           if-no-files-found: error
           compression-level: 0
+
+  # Attaches every package to the tag's GitHub release. release.yml creates
+  # that release after publishing to PyPI, so this waits for it rather than
+  # creating it here (which would race and leave the release notes to
+  # whichever job got there first).
+  release:
+    name: attach to release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: humble-bundle-keys-*
+          path: pkg
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: pkg
+        run: sha256sum -- * > "humble-bundle-keys-${TAG#v}-desktop-SHA256SUMS.txt"
+
+      - name: Wait for the release
+        run: |
+          for _ in $(seq 60); do
+            gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 && exit 0
+            sleep 30
+          done
+          echo "::error::No GitHub release for $TAG after 30 minutes (did release.yml fail?)"
+          exit 1
+
+      - name: Upload
+        run: gh release upload "$TAG" pkg/* --clobber -R "$GITHUB_REPOSITORY"
