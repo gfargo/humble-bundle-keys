@@ -19,7 +19,7 @@ playwright install chromium
 ## Step 1 — log in once
 
 A real Chrome window will open. Log into Humble normally (including the
-2FA email if asked). The window will close itself when /home/keys is reachable.
+2FA code if asked). The window closes itself once Humble reports a finished login.
 
 ```bash
 humble-bundle-keys --dry-run --max-pages 1 -vv

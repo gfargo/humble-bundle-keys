@@ -5,6 +5,13 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Sign-in closed the browser before you could enter your 2FA code.** As soon as Humble set its first session cookie (right after the password), the login wait opened a probe tab on the library every 5 seconds and took the library loading as "signed in". Humble shows the library first and asks for the 2FA code a few seconds later, so the window closed mid-login. The wait now asks Humble's login service (`auth.humblebundle.com/sessions/whoami`) how far the login has got, without opening or navigating any tab: a session with a second factor finishes the login, and a password-only session counts only after the login tab has stayed on a store page for 10 seconds. The repeated library loads in that probe tab are gone too. Closing the browser window now stops the wait with a clear error instead of timing out after 5 minutes.
+- **The login window opened on a 404.** `www.humblebundle.com/login` no longer exists. The window now opens Humble's own sign-in link, which starts a login on `auth.humblebundle.com` and returns to the library.
+
 ## [0.8.1] — 2026-12-06
 
 ### Changed

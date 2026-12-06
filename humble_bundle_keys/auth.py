@@ -6,9 +6,10 @@ We never ask the user for their password. There are two supported ways to
 get an authenticated browser context:
 
 1. Persisted storage state (default path: ``~/.humble-bundle-keys/storage_state.json``).
-   On first run, we open a real Chrome window pointed at humblebundle.com's
-   login page. The user logs in normally — including Humble's email 2FA — and
-   when the keys page is reachable, we save the cookies + localStorage to disk.
+   On first run, we open a real Chrome window on Humble's login page
+   (auth.humblebundle.com). The user logs in normally, including any 2FA step,
+   and once Humble reports a finished session we save the cookies +
+   localStorage to disk.
    Subsequent runs reuse that file headlessly until it expires.
 
 2. ``HUMBLE_SESSION_COOKIE`` environment variable. If set, we build a fresh
@@ -42,7 +43,17 @@ from playwright.sync_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
 
-LOGIN_URL = "https://www.humblebundle.com/login"
+# www.humblebundle.com/login is gone (404) since the November 2026 redesign.
+# This is the link the site's own Sign In uses: it starts a fresh login flow on
+# auth.humblebundle.com and comes back to the library afterwards.
+LOGIN_URL = (
+    "https://auth.humblebundle.com/self-service/login/browser"
+    "?return_to=https%3A%2F%2Fwww.humblebundle.com%2Fhome%2Flibrary"
+)
+# Humble's login service (Ory) answers 200 with the session, including its
+# assurance level (aal1 = password only, aal2 = password + second factor),
+# 401 when signed out, and 403 when a second factor is still owed.
+WHOAMI_URL = "https://auth.humblebundle.com/sessions/whoami"
 KEYS_URL = "https://www.humblebundle.com/home/keys"
 SESSION_COOKIE_NAME = "_simpleauth_sess"
 DEFAULT_STATE_DIR = Path.home() / ".humble-bundle-keys"
@@ -52,6 +63,11 @@ DEFAULT_STATE_PATH = DEFAULT_STATE_DIR / "storage_state.json"
 # we're authenticated. If we got redirected to /login, we're not.
 AUTH_CHECK_TIMEOUT_MS = 15_000
 LOGIN_WAIT_TIMEOUT_MS = 5 * 60 * 1000  # 5 minutes for the user to finish logging in
+# A password-only session isn't proof the login is over: Humble shows the
+# library first and asks for the 2FA code a few seconds later. So without a
+# second factor, the login tab has to stay on a store page this long.
+LOGIN_SETTLE_MS = 10_000
+WHOAMI_EVERY_MS = 2_000
 
 log = logging.getLogger(__name__)
 
@@ -235,42 +251,99 @@ def _has_session_cookie(context: BrowserContext) -> bool:
     )
 
 
+UNKNOWN_LEVEL = "unknown"
+
+
+def _session_level(context: BrowserContext) -> str | None:
+    """Ask Humble's login service how far this context's login has got.
+
+    Returns the assurance level ("aal1", "aal2", ...) of an active session,
+    None while there is no finished session (signed out, or a second factor
+    still owed), or UNKNOWN_LEVEL when the service gives no usable answer.
+    Uses the context's request API, so no tab is opened or navigated.
+    """
+    try:
+        response = context.request.get(
+            WHOAMI_URL, headers={"Accept": "application/json"}, timeout=10_000
+        )
+    except Exception as e:
+        log.debug("whoami failed: %s", e)
+        return UNKNOWN_LEVEL
+    if response.status in (401, 403):
+        return None
+    if response.status != 200:
+        log.debug("whoami answered %s", response.status)
+        return UNKNOWN_LEVEL
+    try:
+        body = response.json()
+    except Exception:
+        return UNKNOWN_LEVEL
+    if not isinstance(body, dict) or not body.get("active"):
+        return None
+    return str(body.get("authenticator_assurance_level") or UNKNOWN_LEVEL)
+
+
+def _login_finished(level: str | None, on_store_for_ms: int) -> bool:
+    """Decide whether the interactive login is over.
+
+    A session with a second factor (aal2 or higher) is final. A password-only
+    or unknown-level session only counts once the login tab has stayed on a
+    store page for LOGIN_SETTLE_MS, because Humble asks for the 2FA code a
+    few seconds after first showing the library.
+    """
+    if level is None:
+        return False
+    if level.startswith("aal") and level != "aal1":
+        return True
+    return on_store_for_ms >= LOGIN_SETTLE_MS
+
+
 def _interactive_login(playwright: Playwright, state_path: Path) -> None:
     """Open a real browser, let the user log in, persist state, close."""
     log.info("Opening a browser window for first-time login.")
-    log.info("Log in normally — including any 2FA emails — then this will close automatically.")
+    log.info(
+        "Log in normally, including your 2FA code if Humble asks for one. "
+        "The window closes by itself when you're done."
+    )
 
     browser = launch_browser(playwright, headless=False)
     context = browser.new_context()
     page = context.new_page()
     page.goto(LOGIN_URL, wait_until="domcontentloaded")
 
-    # Wait for the user to finish signing in. The login may run through
-    # several redirects, a 2FA email step, or (since the 2026 redesign) the
-    # auth.humblebundle.com Ory flow, which does not always send this tab
-    # back to a store page. So we watch for the session cookie, which every
-    # tab shares, as well as the URL. We give the user up to 5 minutes.
+    # Wait for the user to finish, up to 5 minutes. Nothing here opens or
+    # navigates a tab: the login tab is the user's until we close it.
     waited = 0
-    checked_at = -1
+    on_store_since: int | None = None
+    asked_at = -WHOAMI_EVERY_MS
+    level: str | None = None
     while True:
-        signed_in_hint = _has_session_cookie(context) or _looks_signed_in(page.url or "")
-        # Confirm in a separate tab so the login tab is never navigated away
-        # mid-flow (a session cookie can appear before 2FA is finished).
-        if signed_in_hint and waited - checked_at >= 5_000:
-            checked_at = waited
-            probe = context.new_page()
-            try:
-                if _is_authenticated(probe):
-                    break
-            finally:
-                probe.close()
-            log.info("Session not confirmed yet; still waiting for the login to finish.")
+        pages = [p for p in context.pages if not p.is_closed()]
+        if not pages:
+            browser.close()
+            raise AuthError("The browser window was closed before the login finished.")
+        page = pages[-1] if page.is_closed() else page
+        if _looks_signed_in(page.url or ""):
+            on_store_since = waited if on_store_since is None else on_store_since
+        else:
+            on_store_since = None
+        if waited - asked_at >= WHOAMI_EVERY_MS and (
+            on_store_since is not None or _has_session_cookie(context)
+        ):
+            asked_at = waited
+            level = _session_level(context)
+            if level == UNKNOWN_LEVEL and not _has_session_cookie(context):
+                level = None
+        on_store_for = waited - on_store_since if on_store_since is not None else 0
+        if _login_finished(level, on_store_for):
+            log.debug("Login finished (session level %s).", level)
+            break
         if waited >= LOGIN_WAIT_TIMEOUT_MS:
             last_url = urlparse(page.url or "")
             browser.close()
             raise AuthError(
                 "Timed out waiting for login. Re-run and finish the Humble login "
-                "(including any 2FA email step) within 5 minutes. "
+                "(including the 2FA code, if Humble asks for one) within 5 minutes. "
                 f"Last page: {last_url.hostname}{last_url.path}"
             )
         page.wait_for_timeout(1_000)
