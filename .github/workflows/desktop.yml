@@ -75,8 +75,14 @@ jobs:
             libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
             libxcb-shape0 libxcb-xinerama0 libnss3 libxcomposite1 libxdamage1 \
             libxrandr2 libxtst6 rpm
-          sudo apt-get install -y --no-install-recommends libasound2t64 \
-            || sudo apt-get install -y --no-install-recommends libasound2
+          # Libraries Qt WebEngine links but its arm64 wheel doesn't ship.
+          # Installed here so PyInstaller bundles them into the app. Ubuntu
+          # 24.04 renamed some with a t64 suffix.
+          for p in libasound2 libopus0 liblcms2-2 libminizip1 libsnappy1v5 \
+                   libwebp7 libwebpdemux2 libwebpmux3 libxkbfile1 libgbm1; do
+            sudo apt-get install -y --no-install-recommends "$p" \
+              || sudo apt-get install -y --no-install-recommends "${p}t64"
+          done
 
       - name: Install
         shell: bash
