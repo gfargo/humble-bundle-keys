@@ -60,6 +60,10 @@ def test_errors_say_what_to_do():
     timeout = AuthError("Timed out waiting for login. Re-run and finish...")
     assert words.error_text(timeout).startswith("Sign-in timed out.")
     assert "internet" in words.error_text(AuthError("Downloading Chromium failed: 404"))
+    closed = AuthError("The browser window was closed before the login finished.")
+    assert words.error_text(closed).startswith("The sign-in window was closed")
+    assert "emails" not in words.SIGN_IN_HANDOFF
+    assert "2FA code if Humble asks for one" in words.SIGN_IN_HANDOFF
 
     class LibraryUnavailable(RuntimeError):
         pass

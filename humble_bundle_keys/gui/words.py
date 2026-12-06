@@ -15,8 +15,9 @@ from pathlib import Path
 from humble_bundle_keys.auth import AuthError, NoBrowserError
 
 SIGN_IN_HANDOFF = (
-    "A browser window will open: sign in to Humble there, including the code "
-    "Humble emails you. It closes by itself when you're done. You have 5 minutes."
+    "A browser window will open: sign in to Humble there, including your 2FA "
+    "code if Humble asks for one. It closes by itself when you're done. You have "
+    "5 minutes."
 )
 
 PAGES_CHANGED = (
@@ -139,6 +140,12 @@ def error_text(exc: BaseException, log_file: Path | None = None) -> str:
             return (
                 "Sign-in timed out. The browser waited 5 minutes for you to finish "
                 "signing in to Humble. Click Sign in to try again."
+            )
+        if detail.startswith("The browser window was closed before the login finished"):
+            return (
+                "The sign-in window was closed before you finished signing in. "
+                "Click Sign in to try again, and leave the window open until it "
+                "closes by itself."
             )
         if detail.startswith("Downloading Chromium failed"):
             return (
