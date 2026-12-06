@@ -1,0 +1,97 @@
+"""The desktop app's own wording: progress lines, errors, the reveal prompt."""
+
+from __future__ import annotations
+
+import pytest
+
+from humble_bundle_keys.auth import AuthError, NoBrowserError
+from humble_bundle_keys.gui import words
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        (
+            "Reading the redesigned library pages...",
+            "Reading your library. Large libraries take a few minutes.",
+        ),
+        ("Found 1 library entries with a key", "Found 1 key. Reading their details..."),
+        (
+            "Library path succeeded — 412 keys (390 revealed)",
+            "Read 412 keys: 390 revealed, 22 unrevealed.",
+        ),
+        (
+            "--browser-claim (Next.js site): month May 2025, up to 100 item(s), "
+            "--claim-delay-s=3.0.",
+            "Revealing May 2025. Leave the browser window open; it closes by itself "
+            "when it's done.",
+        ),
+        ("May 2025 has 8 games.", "May 2025 has 8 games."),
+        ("Found 8 item(s) for May 2025", "May 2025 has 8 games."),
+        (
+            "Next.js claim complete: 8 item(s), 8 key(s) present, 3 newly revealed.",
+            "Done: 3 keys newly revealed. 8 of 8 games now have a key.",
+        ),
+        ("Aborted by user.", "Cancelled. Nothing was revealed."),
+        ("Using browser: chrome", "Using Google Chrome."),
+        ("Using browser: Playwright's Chromium", "Using the app's own Chromium."),
+        ("Something the app has no words for", "Something the app has no words for"),
+    ],
+)
+def test_friendly_rewrites_cli_lines(line, expected):
+    assert words.friendly(line) == expected
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "This MUTATES STATE on Humble's side — revealing a key consumes its claim slot.",
+        "Library path failed and --scraper=library: no library search box",
+        "Saved session to /tmp/state.json",
+        "Note: Forcing --no-headless for this run.",
+    ],
+)
+def test_friendly_drops_cli_only_lines(line):
+    assert words.friendly(line) is None
+
+
+def test_errors_say_what_to_do():
+    assert "Install one" in words.error_text(NoBrowserError("nope"))
+    timeout = AuthError("Timed out waiting for login. Re-run and finish...")
+    assert words.error_text(timeout).startswith("Sign-in timed out.")
+    assert "internet" in words.error_text(AuthError("Downloading Chromium failed: 404"))
+
+    class LibraryUnavailable(RuntimeError):
+        pass
+
+    text = words.error_text(LibraryUnavailable("no library search box"))
+    assert "Humble may have changed them" in text
+    assert "no library search box" in text
+
+
+def test_unknown_errors_point_at_the_log(tmp_path):
+    log = tmp_path / "run.log"
+    text = words.error_text(ValueError("bad"), log)
+    assert text == f"Something went wrong: bad. The full details are in {log}."
+
+
+def test_reveal_prompt_names_the_month_and_count():
+    title, body, button = words.reveal_confirm("May 2025", 3)
+    assert title == "Reveal May 2025?"
+    assert "the 3 unrevealed keys in May 2025" in body
+    assert "counts that game as claimed" in body
+    assert button == "Reveal 3 keys"
+
+    _, body, button = words.reveal_confirm("May 2025", None)
+    assert "every unrevealed key in May 2025" in body
+    assert button == "Reveal keys"
+
+
+def test_page_inlines_every_font():
+    from humble_bundle_keys.gui.app import _FACES, _month_slug, page_html
+
+    html = page_html()
+    assert html.count("data:font/woff2") == len(_FACES)
+    assert "/*FONTS*/" not in html
+    assert _month_slug(" May 2025 ") == "may-2025"
+    assert _month_slug("/may-2025/") == "may-2025"

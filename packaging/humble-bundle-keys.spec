@@ -25,6 +25,7 @@ NAME = "Humble Bundle Keys"
 
 datas = [
     (str(ROOT / "humble_bundle_keys" / "gui" / "index.html"), "humble_bundle_keys/gui"),
+    (str(ROOT / "humble_bundle_keys" / "gui" / "fonts"), "humble_bundle_keys/gui/fonts"),
 ]
 # Playwright's driver: Node.js plus the JS package it runs.
 datas += collect_data_files("playwright", include_py_files=False)

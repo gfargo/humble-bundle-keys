@@ -1,0 +1,168 @@
+"""The words the desktop app shows, kept apart from the window so they're testable.
+
+The flows report progress in the CLI's voice (flag names, "API path",
+"Next.js"). The app shows the same events in plain words: :func:`friendly`
+rewrites those lines, and :func:`error_text` turns an exception into what
+happened and what to do next. The CLI's own output does not change.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from pathlib import Path
+
+from humble_bundle_keys.auth import AuthError, NoBrowserError
+
+SIGN_IN_HANDOFF = (
+    "A browser window will open: sign in to Humble there, including the code "
+    "Humble emails you. It closes by itself when you're done. You have 5 minutes."
+)
+
+PAGES_CHANGED = (
+    "Humble's pages didn't look the way the app expects, so Humble may have "
+    "changed them. Try again in a few minutes. If it keeps happening, check for "
+    "an app update."
+)
+
+# Steps in a long run. Each pattern matches a plain-text line (markup already
+# stripped); its value is the replacement, a function of the match, or None
+# to leave the line out of the activity log.
+_Rewrite = str | Callable[[re.Match[str]], str] | None
+
+_REWRITES: list[tuple[re.Pattern[str], _Rewrite]] = [
+    # Library scan (export).
+    (
+        re.compile(r"^Reading the redesigned library pages\.\.\.$"),
+        "Reading your library. Large libraries take a few minutes.",
+    ),
+    (re.compile(r"^Resetting saved library filters"), None),
+    (
+        re.compile(r"^Found (\d+) library entries with a key$"),
+        lambda m: f"Found {_n(m[1], 'key')}. Reading their details...",
+    ),
+    (
+        re.compile(r"^Library path succeeded — (\d+) keys \((\d+) revealed\)$"),
+        lambda m: f"Read {_n(m[1], 'key')}: {m[2]} revealed, "
+        f"{int(m[1]) - int(m[2])} unrevealed.",
+    ),
+    (
+        re.compile(r"^Library path failed and --scraper=library: (.*)$"),
+        None,  # error_text() says it once, when the error reaches the window
+    ),
+    # Revealing one Choice month.
+    (
+        re.compile(r"^--browser-claim \(Next\.js site\): month (.+?), up to .*$"),
+        lambda m: f"Revealing {m[1]}. Leave the browser window open; "
+        "it closes by itself when it's done.",
+    ),
+    (re.compile(r"^This MUTATES STATE on Humble's side"), None),
+    (re.compile(r"^Note: Forcing --no-headless"), None),
+    (
+        re.compile(r"^Paging through the library search for (.+)$"),
+        lambda m: f"Looking up the games in {m[1]}...",
+    ),
+    (
+        re.compile(r"^Found (\d+) item\(s\) for (.+)$"),
+        lambda m: f"{m[2]} has {_n(m[1], 'game')}.",
+    ),
+    (
+        re.compile(r"^(.+): expired before it was revealed$"),
+        lambda m: f"{m[1]}: expired before it was revealed. Skipped.",
+    ),
+    (
+        re.compile(r"^Next\.js claim complete: (\d+) item\(s\), (\d+) key\(s\) present, "
+                   r"(\d+) newly revealed\.$"),
+        lambda m: f"Done: {_n(m[3], 'key')} newly revealed. "
+        f"{m[2]} of {m[1]} games now have a key.",
+    ),
+    (re.compile(r"^Aborted by user\.$"), "Cancelled. Nothing was revealed."),
+    # Browser choice.
+    (
+        re.compile(r"^Using browser: (.+)$"),
+        lambda m: f"Using {_browser(m[1])}.",
+    ),
+    (re.compile(r"^Saved session to "), None),
+    (
+        re.compile(r"^Saved session is no longer valid; re-running login\.$"),
+        "Your Humble sign-in has expired. " + SIGN_IN_HANDOFF,
+    ),
+]
+
+NO_BROWSER_TITLE = "Download a browser for the app?"
+NO_BROWSER_BODY = (
+    "The app signs in to Humble through Google Chrome or Microsoft Edge, and "
+    "neither is installed on this computer.\n\n"
+    "Download Chromium for the app to use instead? It's about 150 MB and only "
+    "downloads once."
+)
+
+BUSY = "Wait for the current task to finish, then try again."
+
+
+def _n(count: str | int, noun: str) -> str:
+    n = int(count)
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+
+def _browser(channel: str) -> str:
+    return {
+        "chrome": "Google Chrome",
+        "msedge": "Microsoft Edge",
+        "Playwright's Chromium": "the app's own Chromium",
+    }.get(channel, channel)
+
+
+def friendly(text: str) -> str | None:
+    """A progress line in the app's words, or None to leave it out."""
+    for pattern, rewrite in _REWRITES:
+        m = pattern.search(text)
+        if m:
+            if rewrite is None:
+                return None
+            return rewrite if isinstance(rewrite, str) else rewrite(m)
+    return text
+
+
+def error_text(exc: BaseException, log_file: Path | None = None) -> str:
+    """What went wrong, and what to do about it."""
+    detail = str(exc).strip()
+    if isinstance(exc, NoBrowserError):
+        return (
+            "The app needs Google Chrome or Microsoft Edge to sign in to Humble, "
+            "and neither is installed. Install one, or try again and accept the "
+            "Chromium download."
+        )
+    if isinstance(exc, AuthError):
+        if detail.startswith("Timed out waiting for login"):
+            return (
+                "Sign-in timed out. The browser waited 5 minutes for you to finish "
+                "signing in to Humble. Click Sign in to try again."
+            )
+        if detail.startswith("Downloading Chromium failed"):
+            return (
+                "Couldn't download Chromium. Check your internet connection and try "
+                "again, or install Google Chrome or Microsoft Edge instead."
+            )
+        return f"Couldn't sign in to Humble. {detail}"
+    if type(exc).__name__ == "LibraryUnavailable":
+        return f"Couldn't read your library. {PAGES_CHANGED} (Details: {detail})"
+    where = f" The full details are in {log_file}." if log_file else ""
+    return f"Something went wrong: {detail or type(exc).__name__}.{where}"
+
+
+def reveal_confirm(display: str, count: int | None) -> tuple[str, str, str]:
+    """Title, body and confirm-button label for revealing one Choice month."""
+    what = (
+        f"the {_n(count, 'unrevealed key')} in {display}"
+        if count
+        else f"every unrevealed key in {display}"
+    )
+    body = (
+        f"This reveals {what} on Humble. Once a key is shown, Humble counts that "
+        "game as claimed.\n\n"
+        "A browser window opens and works through the keys one at a time. Leave "
+        "it open until it closes by itself. The keys are then added to your CSV."
+    )
+    button = f"Reveal {_n(count, 'key')}" if count else "Reveal keys"
+    return f"Reveal {display}?", body, button

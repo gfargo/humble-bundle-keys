@@ -4,125 +4,168 @@
 <meta charset="utf-8">
 <title>Humble Bundle Keys</title>
 <style>
+  /*FONTS*/
+  /* The website's stone and blueprint palette and its Barlow type, so the
+     app and the site read as one product. Colour goes on the one action,
+     on key status and on what is about to expire; everything else is ink. */
   :root {
     --bg: #dfdedb;
     --surface: #d3d2ce;
-    --card: #ecebe8;
+    --card: #eeede9;
     --ink: #26251e;
-    --muted: #5d5b53;
-    --line: #c4c2bc;
+    --muted: #4f4d46;
+    --line: #c8c6c0;
+    --rule: #dcdad5;
     --accent: #2456d6;
     --accent-hover: #1b45b4;
-    --warn: #a3470f;
-    --warn-bg: #f3e2d3;
+    --accent-pale: #dfe6f8;
+    --warn: #92400e;
+    --warn-pale: #f6ead9;
     --bad: #9b1c1c;
-    --ok: #2f6b2f;
-    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Ubuntu, sans-serif;
-    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --bad-pale: #f6e0dc;
+    --ok: #24683f;
+    --ok-pale: #d9ebdf;
+    --sans: "Barlow", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --display: "Barlow Condensed", "Barlow", -apple-system, system-ui, sans-serif;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body {
-    background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans);
+    background: var(--bg); color: var(--ink); font: 15px/1.45 var(--sans);
     display: grid; grid-template-rows: auto auto 1fr; overflow: hidden;
     -webkit-user-select: none; user-select: none;
+    font-variant-numeric: tabular-nums;
   }
+  ::selection { background: var(--accent); color: #fff; }
+
   header {
-    display: flex; align-items: center; gap: 16px; padding: 14px 20px;
+    display: flex; align-items: center; gap: 14px; padding: 14px 24px;
     border-bottom: 1px solid var(--line);
   }
-  h1 { font-size: 15px; letter-spacing: .06em; text-transform: uppercase; margin: 0; font-weight: 700; }
-  .version { color: var(--muted); font-size: 12px; }
+  .mark {
+    width: 26px; height: 26px; border-radius: 6px; background: var(--accent); color: #fff;
+    display: grid; place-items: center; font: 700 17px/1 var(--display);
+  }
+  h1 { font: 700 22px/1 var(--display); margin: 0; letter-spacing: -0.01em; }
+  .version { color: var(--muted); font-size: 13px; }
   .spacer { flex: 1; }
-  .session { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: #9a978f; }
+  .session { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #8f8c84; }
   .dot.on { background: var(--ok); }
 
   button {
     font: inherit; font-weight: 600; border-radius: 6px; padding: 7px 14px; cursor: pointer;
     border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    transition: background-color .12s, border-color .12s, transform .08s;
   }
   button:hover:not(:disabled) { border-color: var(--muted); }
+  button:active:not(:disabled) { transform: translateY(1px); }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+  button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
   button.link { border: 0; background: none; padding: 0; color: var(--accent); font-weight: 600; }
+  button.link:hover:not(:disabled) { text-decoration: underline; }
   button:disabled { opacity: .5; cursor: default; }
-  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
   .toolbar {
-    display: flex; align-items: center; gap: 10px; padding: 12px 20px;
-    border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 10px; padding: 12px 24px;
   }
-  .csv { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .csv b { color: var(--ink); font-weight: 600; }
+  .state { min-width: 0; margin-left: 6px; font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .state b { color: var(--ink); font-weight: 600; }
+  .state.working { color: var(--ink); }
+  .state.done b { color: var(--ok); }
+  .state.failed b { color: var(--bad); }
+  .busy-bar { height: 3px; background: var(--surface); overflow: hidden; position: relative; }
+  .busy-bar::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 30%; background: var(--accent); transform: translateX(-100%); opacity: 0; }
+  .busy-bar.on::after { opacity: 1; animation: slide 1.3s cubic-bezier(.45,0,.55,1) infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+  @media (prefers-reduced-motion: reduce) { .busy-bar.on::after { animation: none; width: 100%; transform: none; } }
 
-  .body { display: grid; grid-template-columns: 1fr 300px; min-height: 0; }
-  .main { display: flex; flex-direction: column; min-height: 0; padding: 16px 20px; gap: 16px; overflow: hidden; }
+  .body { display: grid; grid-template-columns: 1fr 320px; min-height: 0; }
+  .main { display: flex; flex-direction: column; min-height: 0; padding: 18px 24px; gap: 18px; overflow: hidden; }
   aside { border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 
-  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin: 0; color: var(--muted); font-weight: 700; }
-  .section-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+  h2 { font: 700 19px/1.15 var(--display); margin: 0; }
+  .section-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+  .sub { color: var(--muted); font-size: 13px; }
 
   /* Expiring soon */
-  .expiring { background: var(--warn-bg); border: 1px solid #e2c4a8; border-radius: 8px; padding: 12px 14px; max-height: 34%; display: flex; flex-direction: column; min-height: 0; }
-  .expiring.quiet { background: var(--card); border-color: var(--line); }
+  .expiring { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; max-height: 34%; display: flex; flex-direction: column; min-height: 0; }
+  .expiring.due { background: var(--warn-pale); border-color: #e3c9a6; }
   .expiring ul { list-style: none; margin: 0; padding: 0; overflow: auto; }
-  .expiring li { display: grid; grid-template-columns: 64px 1fr auto; gap: 10px; align-items: center; padding: 5px 0; border-top: 1px solid rgba(0,0,0,.07); }
+  .expiring li { display: grid; grid-template-columns: 72px 1fr auto; gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid rgba(38,37,30,.08); }
   .expiring li:first-child { border-top: 0; }
-  .days { font-weight: 700; color: var(--warn); font-variant-numeric: tabular-nums; }
-  .sub { color: var(--muted); font-size: 12px; }
-  .expiring li.empty { display: block; }
-  .expiring .empty { color: var(--muted); font-size: 13px; }
+  .days { font-weight: 600; color: var(--warn); }
+  .expiring li.empty { display: block; color: var(--muted); font-size: 14px; }
   select, input[type=search], input[type=text] {
-    font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line);
+    font: inherit; padding: 6px 9px; border-radius: 6px; border: 1px solid var(--line);
     background: var(--card); color: var(--ink);
   }
-  .expiring select { padding: 1px 4px; font-size: 12px; }
+  input::placeholder { color: #6b6962; }
+  .expiring select { padding: 1px 4px; font-size: 13px; }
 
   /* Table */
   .results { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-  .filters { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+  .filters { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .filters h2 { margin-right: 6px; }
   .filters input { flex: 1; min-width: 160px; }
-  .chip { padding: 4px 10px; font-size: 12px; border-radius: 99px; font-weight: 600; }
+  .chip { padding: 4px 11px; font-size: 13px; border-radius: 99px; font-weight: 600; }
+  .chip span { color: var(--muted); font-weight: 500; margin-left: 2px; }
   .chip[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .chip[aria-pressed=true] span { color: var(--pale, #cfcdc6); }
   .table-wrap { overflow: auto; flex: 1; min-height: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
   table { border-collapse: collapse; width: 100%; }
-  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #dcdad5; vertical-align: top; }
-  th { position: sticky; top: 0; background: var(--surface); font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; z-index: 1; }
-  th[aria-sort=ascending]::after { content: " ▲"; font-size: 9px; }
-  th[aria-sort=descending]::after { content: " ▼"; font-size: 9px; }
-  td.platform { text-transform: capitalize; white-space: nowrap; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  th { position: sticky; top: 0; background: var(--card); color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; z-index: 1; box-shadow: inset 0 -1px 0 var(--line); border-bottom: 0; }
+  th:hover { color: var(--ink); }
+  th[aria-sort=ascending]::after { content: " ↑"; }
+  th[aria-sort=descending]::after { content: " ↓"; }
+  td.title { font-weight: 500; }
+  td.platform { white-space: nowrap; }
   td.bundle { color: var(--muted); }
-  td.deadline { white-space: nowrap; }
-  .status { font-size: 12px; font-weight: 700; white-space: nowrap; }
-  .status.revealed { color: var(--ok); }
-  .status.unrevealed { color: var(--accent); }
-  .status.expired { color: var(--bad); }
-  .empty-state { padding: 48px 24px; text-align: center; color: var(--muted); }
-  .empty-state strong { display: block; color: var(--ink); font-size: 16px; margin-bottom: 6px; }
+  td.deadline { white-space: nowrap; color: var(--muted); }
+  .pill { display: inline-block; font-size: 12px; font-weight: 600; line-height: 20px; padding: 0 8px; border-radius: 99px; white-space: nowrap; }
+  .pill.revealed { background: var(--ok-pale); color: var(--ok); }
+  .pill.unrevealed { background: var(--accent-pale); color: var(--accent-hover); }
+  .pill.expired { background: var(--bad-pale); color: var(--bad); }
+  .empty-state { padding: 56px 24px; max-width: 520px; margin: 0 auto; text-align: center; color: var(--muted); }
+  .empty-state h3 { font: 700 24px/1.1 var(--display); color: var(--ink); margin: 0 0 8px; }
+  .empty-state p { margin: 0 0 18px; font-size: 15px; }
+  .empty-state .actions { display: flex; gap: 10px; justify-content: center; }
+  .empty-state .elapsed { color: var(--ink); font-weight: 600; }
 
   /* Sidebar */
-  .card { padding: 16px; border-bottom: 1px solid var(--line); }
-  .card p { margin: 6px 0 10px; color: var(--muted); font-size: 13px; }
+  .card { padding: 18px; border-bottom: 1px solid var(--line); }
+  .card p { margin: 6px 0 12px; color: var(--muted); font-size: 14px; }
   .card select, .card input { width: 100%; margin-bottom: 8px; }
   .card button { width: 100%; }
-  .activity { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 16px; }
-  #log { flex: 1; overflow: auto; font: 12px/1.5 var(--mono); color: var(--muted); margin-top: 8px; -webkit-user-select: text; user-select: text; }
-  #log div { padding: 1px 0; word-break: break-word; }
+  .activity { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 18px; }
+  #log { flex: 1; overflow: auto; font-size: 13px; line-height: 1.45; color: var(--muted); margin-top: 8px; -webkit-user-select: text; user-select: text; }
+  #log div { padding: 3px 0; word-break: break-word; }
+  #log .success { color: var(--ok); font-weight: 600; }
   #log .warning { color: var(--warn); }
-  #log .error { color: var(--bad); }
-  .busy-bar { height: 2px; background: transparent; overflow: hidden; }
-  .busy-bar.on { background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: slide 1.2s linear infinite; }
-  @keyframes slide { from { background-position: -40% 0; } to { background-position: 140% 0; } }
-  @media (prefers-reduced-motion: reduce) { .busy-bar.on { animation: none; background: var(--accent); } }
+  #log .error { color: var(--bad); font-weight: 500; }
+  #log .placeholder { color: #6b6962; }
+
+  /* Reveal confirmation: the one thing that changes your Humble account. */
+  dialog {
+    border: 0; border-radius: 10px; padding: 24px; max-width: 460px; width: calc(100% - 48px);
+    background: var(--card); color: var(--ink); box-shadow: 0 16px 48px rgba(38,37,30,.28);
+  }
+  dialog::backdrop { background: rgba(38,37,30,.45); }
+  dialog h3 { font: 700 24px/1.1 var(--display); margin: 0 0 12px; }
+  dialog p { margin: 0 0 12px; font-size: 15px; white-space: pre-line; }
+  dialog .warning { color: var(--warn); font-weight: 600; }
+  dialog .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
 </style>
 </head>
 <body>
 <header>
+  <span class="mark" aria-hidden="true">K</span>
   <h1>Humble Bundle Keys</h1>
   <span class="version" id="version"></span>
   <span class="spacer"></span>
-  <span class="session"><span class="dot" id="session-dot"></span><span id="session-text">Checking…</span></span>
+  <span class="session"><span class="dot" id="session-dot"></span><span id="session-text">Checking sign-in…</span></span>
   <button id="sign-in">Sign in</button>
   <button id="sign-out" class="link" hidden>Sign out</button>
 </header>
@@ -131,50 +174,46 @@
   <div class="toolbar">
     <button class="primary" id="export">Export my keys</button>
     <button id="open">Open a CSV…</button>
-    <span class="csv" id="csv"></span>
+    <span class="state" id="state" aria-live="polite"></span>
   </div>
-  <div class="busy-bar" id="busy-bar"></div>
+  <div class="busy-bar" id="busy-bar" role="progressbar" aria-label="Working" hidden></div>
 </div>
 
 <div class="body">
   <div class="main">
-    <section class="expiring quiet" id="expiring" aria-labelledby="expiring-h">
+    <section class="expiring" id="expiring" aria-labelledby="expiring-h">
       <div class="section-head">
         <h2 id="expiring-h">Expiring soon</h2>
-        <span class="sub">unrevealed keys with a reveal deadline in the next
+        <span class="sub">Keys you have to reveal in the next
           <select id="within" aria-label="Days ahead">
             <option value="7">7</option><option value="30" selected>30</option>
             <option value="90">90</option><option value="365">365</option>
-          </select> days</span>
+          </select> days, or lose them</span>
       </div>
       <ul id="expiring-list"></ul>
     </section>
 
     <section class="results" aria-labelledby="results-h">
       <div class="filters">
-        <h2 id="results-h">Keys</h2>
-        <input type="search" id="search" placeholder="Filter by title or bundle" aria-label="Filter">
-        <button class="chip" data-status="all" aria-pressed="true">All <span></span></button>
-        <button class="chip" data-status="revealed" aria-pressed="false">Revealed <span></span></button>
-        <button class="chip" data-status="unrevealed" aria-pressed="false">Unrevealed <span></span></button>
-        <button class="chip" data-status="expired" aria-pressed="false">Expired <span></span></button>
+        <h2 id="results-h">Your keys</h2>
+        <input type="search" id="search" placeholder="Search titles and bundles" aria-label="Search titles and bundles">
+        <button class="chip" data-status="all" aria-pressed="true">All<span></span></button>
+        <button class="chip" data-status="revealed" aria-pressed="false">Revealed<span></span></button>
+        <button class="chip" data-status="unrevealed" aria-pressed="false">Unrevealed<span></span></button>
+        <button class="chip" data-status="expired" aria-pressed="false">Expired<span></span></button>
       </div>
       <div class="table-wrap" id="table-wrap">
-        <table>
+        <table id="table">
           <thead><tr>
             <th data-key="title" aria-sort="ascending">Title</th>
-            <th data-key="platform">Platform</th>
+            <th data-key="platform">Store</th>
             <th data-key="bundle">Bundle</th>
             <th data-key="status">Status</th>
-            <th data-key="deadline">Deadline</th>
+            <th data-key="deadline">Reveal by</th>
           </tr></thead>
           <tbody id="rows"></tbody>
         </table>
-        <div class="empty-state" id="empty">
-          <strong>No keys loaded yet</strong>
-          Export my keys reads your whole Humble library and saves it as a CSV.
-          It only reads: nothing is revealed or claimed.
-        </div>
+        <div class="empty-state" id="empty"></div>
       </div>
     </section>
   </div>
@@ -182,31 +221,42 @@
   <aside>
     <div class="card">
       <h2>Reveal a Choice month</h2>
-      <p>Opens a browser window and reveals each unrevealed key of one Humble Choice
-        month, then saves them to your CSV. Revealing uses up that game's claim, so
-        you'll be asked to confirm first.</p>
+      <p>Reveals every unrevealed key in one Humble Choice month and adds them to your CSV.
+        Revealing can't be undone, so the app asks first.</p>
       <select id="month" aria-label="Month"></select>
-      <input type="text" id="month-other" placeholder="e.g. may-2025" aria-label="Other month" hidden>
+      <input type="text" id="month-other" placeholder="Month and year, like May 2025" aria-label="Month and year" hidden>
       <button id="reveal">Reveal this month…</button>
     </div>
     <div class="activity">
       <h2>Activity</h2>
-      <div id="log" aria-live="polite"></div>
+      <div id="log" aria-live="polite"><div class="placeholder">What the app is doing shows up here.</div></div>
     </div>
   </aside>
 </div>
 
+<dialog id="confirm" aria-labelledby="confirm-h">
+  <h3 id="confirm-h"></h3>
+  <p id="confirm-body"></p>
+  <p class="warning">This can't be undone.</p>
+  <div class="actions">
+    <button id="confirm-no" autofocus>Keep hidden</button>
+    <button id="confirm-yes" class="primary"></button>
+  </div>
+</dialog>
+
 <script>
 const $ = (id) => document.getElementById(id);
-const S = { rows: [], status: "all", query: "", within: 30, sort: "title", dir: 1, busy: false };
+const S = { rows: [], status: "all", query: "", within: 30, sort: "title", dir: 1, busy: false, csv: "", task: null };
 const api = () => window.pywebview.api;
 
 window.hbk = {
   log(text, level) {
+    const log = $("log");
+    const ph = log.querySelector(".placeholder");
+    if (ph) ph.remove();
     const line = document.createElement("div");
     line.className = level || "info";
     line.textContent = text;
-    const log = $("log");
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
     log.appendChild(line);
     while (log.childNodes.length > 500) log.removeChild(log.firstChild);
@@ -214,50 +264,93 @@ window.hbk = {
   },
 };
 
-const PLATFORMS = { gog: "GOG", epic: "Epic", uplay: "Ubisoft", origin: "EA" };
-function platformName(p) { return PLATFORMS[p] || p; }
+const PLATFORMS = { steam: "Steam", gog: "GOG", epic: "Epic", uplay: "Ubisoft", origin: "EA", other: "Other" };
+function platformName(p) { return PLATFORMS[p] || (p ? p[0].toUpperCase() + p.slice(1) : "—"); }
+const STATUS_LABEL = { revealed: "Revealed", unrevealed: "Unrevealed", expired: "Expired" };
 
 function esc(s) {
   return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+/* The line next to the buttons: what's happening now, or how the last task ended. */
+function setState(kind, html) {
+  const el = $("state");
+  el.className = "state " + (kind || "");
+  el.innerHTML = html;
+}
+function idleState() {
+  setState("", S.csv ? `Your CSV: <b>${esc(S.csv)}</b>` : "");
+}
+
+function startTask(working) {
+  const started = Date.now();
+  S.task = { working, started, timer: setInterval(tick, 1000) };
+  tick();
+}
+function tick() {
+  if (!S.task) return;
+  const s = Math.round((Date.now() - S.task.started) / 1000);
+  setState("working", `<b>${esc(S.task.working)}</b> · ${clock(s)}`);
+  if (!S.rows.length) renderEmpty();
+}
+function endTask() {
+  if (S.task) clearInterval(S.task.timer);
+  const s = S.task ? Math.round((Date.now() - S.task.started) / 1000) : 0;
+  S.task = null;
+  return s;
+}
 
 function setBusy(on, button, label) {
   S.busy = on;
+  $("busy-bar").hidden = !on;
   $("busy-bar").classList.toggle("on", on);
-  for (const b of document.querySelectorAll("#export, #open, #sign-in, #sign-out, #reveal, .reveal-month")) b.disabled = on;
+  for (const b of document.querySelectorAll("#export, #open, #sign-in, #sign-out, #reveal, .reveal-month, .empty-state button")) b.disabled = on;
   if (button) {
     if (on) { button.dataset.label = button.textContent; button.textContent = label; }
     else if (button.dataset.label) button.textContent = button.dataset.label;
   }
 }
 
-async function action(button, label, call) {
+/* Run one API call: busy state, elapsed time, and how it ended. */
+async function action(button, task, call, done) {
   if (S.busy) return;
-  setBusy(true, button, label);
+  setBusy(true, button, task.button);
+  startTask(task.working);
+  let r;
   try {
-    const r = await call();
-    if (r && r.ok === false && !r.cancelled) hbk.log(r.error || "Something went wrong.", "error");
-    if (r && r.rows) setRows(r);
-    if (r && "signed_in" in r) renderStatus(r);
-    return r;
+    r = await call();
   } catch (e) {
-    hbk.log(String(e), "error");
-  } finally {
-    setBusy(false, button);
+    r = { ok: false, error: String(e) };
   }
+  const secs = endTask();
+  setBusy(false, button);
+  if (r && r.rows) setRows(r);
+  if (r && "signed_in" in r) renderStatus(r);
+  if (r && r.ok === false && !r.cancelled) {
+    hbk.log(r.error || "Something went wrong.", "error");
+    setState("failed", `<b>${esc(task.failed || "That didn't work.")}</b> See Activity for what to do.`);
+  } else if (r && r.ok && done) {
+    setState("done", done(r, secs));
+  } else {
+    idleState();
+  }
+  if (!S.rows.length) renderEmpty();
+  return r;
 }
 
 function renderStatus(st) {
   if (st.version) $("version").textContent = "v" + st.version;
   $("session-dot").classList.toggle("on", st.signed_in);
-  $("session-text").textContent = st.signed_in ? `Signed in (session saved ${st.session_saved})` : "Not signed in";
-  $("sign-in").textContent = st.signed_in ? "Check session" : "Sign in";
+  $("session-text").textContent = st.signed_in ? `Signed in since ${st.session_saved}` : "Not signed in";
+  $("sign-in").textContent = st.signed_in ? "Check sign-in" : "Sign in";
   $("sign-out").hidden = !st.signed_in;
 }
 
 function setRows(r) {
   S.rows = r.rows || [];
-  $("csv").innerHTML = r.csv_path ? `Saving to <b>${esc(r.csv_path)}</b>` : "";
+  S.csv = r.csv_path || "";
   render();
 }
 
@@ -271,18 +364,17 @@ function renderExpiring() {
   const soon = S.rows
     .filter((r) => r.days_left !== null && r.days_left <= S.within)
     .sort((a, b) => a.deadline.localeCompare(b.deadline));
-  const box = $("expiring");
-  box.classList.toggle("quiet", soon.length === 0);
+  $("expiring").classList.toggle("due", soon.length > 0);
   const list = $("expiring-list");
-  if (!S.rows.length) { list.innerHTML = `<li class="empty">Export or open a CSV to check deadlines.</li>`; return; }
+  if (!S.rows.length) { list.innerHTML = `<li class="empty">Export your keys or open a CSV to see what's about to expire.</li>`; return; }
   if (!soon.length) {
-    const unrevealed = S.rows.filter((r) => r.status === "unrevealed").length;
-    list.innerHTML = `<li class="empty">Nothing due in the next ${S.within} days (${unrevealed} unrevealed in total).</li>`;
+    const hidden = S.rows.filter((r) => r.status === "unrevealed").length;
+    list.innerHTML = `<li class="empty">Nothing expires in the next ${S.within} days. ${hidden ? `${plural(hidden, "key")} ${hidden === 1 ? "is" : "are"} still unrevealed, with no deadline that soon.` : "Every key you have is revealed."}</li>`;
     return;
   }
   list.innerHTML = soon.map((r) => `
     <li>
-      <span class="days">${r.days_left === 0 ? "today" : r.days_left + (r.days_left === 1 ? " day" : " days")}</span>
+      <span class="days">${r.days_left === 0 ? "Today" : plural(r.days_left, "day")}</span>
       <span><div>${esc(r.title)}</div><div class="sub">${esc(r.bundle)} · reveal by ${esc(r.deadline)}</div></span>
       ${r.month ? `<button class="link reveal-month" data-month="${esc(r.month)}">Reveal month…</button>` : "<span></span>"}
     </li>`).join("");
@@ -299,14 +391,40 @@ function renderMonths() {
   const months = [...counts.keys()].sort((a, b) => order(b) - order(a));
   const sel = $("month");
   const prev = sel.value;
-  sel.innerHTML = months.map((m) => `<option value="${m}">${label(m)} — ${counts.get(m)} unrevealed</option>`).join("")
-    + `<option value="__other">Another month…</option>`;
-  if (prev !== "__other" && months.includes(prev)) sel.value = prev;
-  else if (prev === "__other" && $("month-other").value) sel.value = prev;
+  sel.innerHTML = months.map((m) => `<option value="${m}">${label(m)} · ${counts.get(m)} unrevealed</option>`).join("")
+    + `<option value="__other">${months.length ? "Another month…" : "Choose a month…"}</option>`;
+  // Keep the reader's choice; otherwise the most recent month with hidden keys.
+  if (months.includes(prev)) sel.value = prev;
+  else if ((prev === "__other" && $("month-other").value) || !months.length) sel.value = "__other";
+  else {
+    // The month whose keys run out first, else the most recent.
+    const due = S.rows.filter((r) => r.month && r.days_left !== null).sort((a, b) => a.days_left - b.days_left)[0];
+    sel.value = due ? due.month : months[0];
+  }
   $("month-other").hidden = sel.value !== "__other";
 }
 const MONTHS = ["january","february","march","april","may","june","july","august","september","october","november","december"];
 const label = (slug) => { const [m, y] = slug.split("-"); return m[0].toUpperCase() + m.slice(1) + " " + y; };
+
+function renderEmpty() {
+  const box = $("empty");
+  if (S.task) {
+    const s = Math.round((Date.now() - S.task.started) / 1000);
+    box.innerHTML = `<h3>${esc(S.task.working)}</h3>
+      <p>Large libraries take a few minutes. You can leave this window open and come back.
+      <span class="elapsed">${clock(s)}</span></p>`;
+    return;
+  }
+  box.innerHTML = `<h3>No keys here yet</h3>
+    <p>Export my keys reads every key in your Humble library and saves the list as a CSV.
+      It only reads: nothing is revealed or claimed.</p>
+    <div class="actions">
+      <button class="primary" id="empty-export">Export my keys</button>
+      <button id="empty-open">Open a CSV…</button>
+    </div>`;
+  $("empty-export").onclick = () => $("export").click();
+  $("empty-open").onclick = () => $("open").click();
+}
 
 const STATUS_ORDER = { expired: 0, unrevealed: 1, revealed: 2 };
 function renderTable() {
@@ -314,7 +432,7 @@ function renderTable() {
   const counts = { all: S.rows.length, revealed: 0, unrevealed: 0, expired: 0 };
   for (const r of S.rows) counts[r.status] = (counts[r.status] || 0) + 1;
   for (const chip of document.querySelectorAll(".chip")) {
-    chip.querySelector("span").textContent = S.rows.length ? counts[chip.dataset.status] : "";
+    chip.querySelector("span").textContent = S.rows.length ? " " + counts[chip.dataset.status] : "";
     chip.setAttribute("aria-pressed", chip.dataset.status === S.status);
   }
   let rows = S.rows.filter((r) =>
@@ -331,34 +449,72 @@ function renderTable() {
   for (const th of document.querySelectorAll("th")) {
     th.setAttribute("aria-sort", th.dataset.key === k ? (S.dir > 0 ? "ascending" : "descending") : "none");
   }
+  $("table").hidden = !S.rows.length;
   $("empty").hidden = S.rows.length > 0;
-  $("rows").innerHTML = rows.map((r) => `
+  if (!S.rows.length) renderEmpty();
+  $("rows").innerHTML = rows.length ? rows.map((r) => `
     <tr>
-      <td>${esc(r.title)}</td>
+      <td class="title">${esc(r.title)}</td>
       <td class="platform">${esc(platformName(r.platform))}</td>
       <td class="bundle">${esc(r.bundle)}</td>
-      <td><span class="status ${r.status}">${r.status}</span></td>
-      <td class="sub deadline">${esc(r.deadline)}</td>
-    </tr>`).join("");
+      <td><span class="pill ${r.status}">${STATUS_LABEL[r.status] || esc(r.status)}</span></td>
+      <td class="deadline">${r.deadline ? esc(r.deadline) : "—"}</td>
+    </tr>`).join("")
+    : `<tr><td colspan="5" class="sub">No keys match${q ? ` “${esc(S.query)}”` : ""}${S.status !== "all" ? ` in ${STATUS_LABEL[S.status].toLowerCase()}` : ""}.
+        <button class="link" id="clear-filters">Show all keys</button></td></tr>`;
+  const clear = $("clear-filters");
+  if (clear) clear.onclick = () => { S.query = ""; $("search").value = ""; S.status = "all"; renderTable(); };
+}
+
+/* Ask in the window, with the month and the count, before anything opens. */
+function ask(prompt) {
+  return new Promise((resolve) => {
+    const d = $("confirm");
+    $("confirm-h").textContent = prompt.title;
+    $("confirm-body").textContent = prompt.body;
+    $("confirm-yes").textContent = prompt.button;
+    const done = (yes) => { d.close(); resolve(yes); };
+    $("confirm-no").onclick = () => done(false);
+    $("confirm-yes").onclick = () => done(true);
+    d.oncancel = (e) => { e.preventDefault(); done(false); };
+    d.showModal();
+    $("confirm-no").focus();
+  });
 }
 
 async function reveal(slug, button) {
+  if (S.busy) return;
   if (slug === "__other") slug = $("month-other").value.trim();
-  if (!slug) { hbk.log("Pick a month first.", "warning"); return; }
-  const r = await action(button || $("reveal"), "Revealing…", () => api().reveal_month(slug));
-  if (r && r.ok && r.revealed !== undefined) hbk.log(`${r.revealed} key(s) newly revealed.`);
+  if (!slug) { hbk.log("Choose a month to reveal, or type one, like May 2025.", "warning"); $("month-other").focus(); return; }
+  const prompt = await api().reveal_prompt(slug);
+  if (!prompt.ok) { hbk.log(prompt.error, "warning"); return; }
+  if (!(await ask(prompt))) { hbk.log("Cancelled. Nothing was revealed."); return; }
+  const name = label(prompt.slug);
+  await action(button || $("reveal"),
+    { button: "Revealing…", working: `Revealing ${name} in the browser window`, failed: `Couldn't finish revealing ${name}.` },
+    () => api().reveal_month(prompt.slug, true),
+    (r) => r.revealed
+      ? `<b>Revealed ${plural(r.revealed, "key")} from ${esc(name)}.</b> ${S.csv ? "Saved to your CSV." : ""}`
+      : `<b>No new keys in ${esc(name)}.</b> See Activity for each game.`);
 }
 
 function wire() {
-  $("sign-in").onclick = (e) => action(e.target, "Waiting for sign-in…", () => api().sign_in());
-  $("sign-out").onclick = (e) => action(e.target, "…", () => api().sign_out());
-  $("export").onclick = (e) => action(e.target, "Exporting…", async () => {
-    const r = await api().export_keys();
-    const st = await api().status();
-    renderStatus(st);
-    return r;
-  });
-  $("open").onclick = (e) => action(e.target, "Opening…", () => api().open_csv());
+  $("sign-in").onclick = (e) => action(e.target,
+    { button: "Waiting for sign-in…", working: "Waiting for you to sign in to Humble", failed: "Not signed in." },
+    () => api().sign_in(),
+    () => "<b>Signed in.</b>");
+  $("sign-out").onclick = (e) => action(e.target, { button: "Signing out…", working: "Signing out" },
+    () => api().sign_out(), () => "<b>Signed out.</b>");
+  $("export").onclick = (e) => action(e.target,
+    { button: "Exporting…", working: "Reading your Humble library", failed: "The export didn't finish." },
+    async () => {
+      const r = await api().export_keys();
+      renderStatus(await api().status());
+      return r;
+    },
+    (r, secs) => `<b>Saved ${plural(r.rows.length, "key")}</b> to ${esc(S.csv)} in ${clock(secs)}.`);
+  $("open").onclick = (e) => action(e.target, { button: "Opening…", working: "Opening the CSV", failed: "Couldn't open that file." },
+    () => api().open_csv());
   $("reveal").onclick = () => reveal($("month").value);
   $("month").onchange = () => { $("month-other").hidden = $("month").value !== "__other"; };
   $("within").onchange = () => { S.within = Number($("within").value); renderExpiring(); };
@@ -376,6 +532,7 @@ window.addEventListener("pywebviewready", async () => {
   render();
   const r = await api().load_last();
   if (r && r.rows) setRows(r);
+  idleState();
 });
 </script>
 </body>
