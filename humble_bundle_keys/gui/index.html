@@ -214,6 +214,9 @@ window.hbk = {
   },
 };
 
+const PLATFORMS = { gog: "GOG", epic: "Epic", uplay: "Ubisoft", origin: "EA" };
+function platformName(p) { return PLATFORMS[p] || p; }
+
 function esc(s) {
   return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
@@ -332,7 +335,7 @@ function renderTable() {
   $("rows").innerHTML = rows.map((r) => `
     <tr>
       <td>${esc(r.title)}</td>
-      <td class="platform">${esc(r.platform)}</td>
+      <td class="platform">${esc(platformName(r.platform))}</td>
       <td class="bundle">${esc(r.bundle)}</td>
       <td><span class="status ${r.status}">${r.status}</span></td>
       <td class="sub deadline">${esc(r.deadline)}</td>

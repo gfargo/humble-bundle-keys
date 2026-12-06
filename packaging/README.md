@@ -18,7 +18,7 @@ Linux Qt WebEngine also renders a page offscreen).
 
 ## Files
 
-- `launch.py`: entry point, and `--self-test`.
+- `launch.py`: entry point, `--self-test` and `--install-browser`.
 - `humble-bundle-keys.spec`: one-folder build. On Linux it drops Qt modules
   nothing links (QML, Quick3D, Multimedia...) and all but the en-US Chromium
   locale, about 130 MB.
@@ -31,11 +31,14 @@ Linux Qt WebEngine also renders a page offscreen).
 
 ## Browsers
 
-No browser is bundled. The app drives an installed Chrome or Edge and falls
-back to Playwright's Chromium. Google ships no Chrome for Linux arm64, so
-there the user needs Playwright's Chromium (`playwright install chromium`
-with the same Playwright version) or must set `HUMBLE_BROWSER` to an
-installed channel.
+No browser is bundled. The app drives an installed Chrome or Edge. With
+neither (always the case on Linux arm64, where Google ships no Chrome), the
+window offers to download Playwright's Chromium (about 150 MB, once) into the
+usual per-user folder (`~/.cache/ms-playwright`, `~/Library/Caches/ms-playwright`
+or `%LOCALAPPDATA%\ms-playwright`). Running the app's binary with
+`--install-browser` (`humble-bundle-keys-desktop --install-browser` from the
+`.deb`/`.rpm`) does the same from a terminal. `HUMBLE_BROWSER` still picks a
+channel.
 
 ## Size
 

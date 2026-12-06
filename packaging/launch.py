@@ -1,5 +1,8 @@
 """Entry point of the packaged desktop app (PyInstaller runs this).
 
+``--install-browser`` downloads Playwright's Chromium, for machines with no
+Chrome or Edge (the window offers the same download when it needs one).
+
 ``--self-test`` checks the two things a build can break, without a Humble
 account: the bundled Playwright driver starts a headless browser and loads a
 page, and the window toolkit's libraries load. On Linux, where Qt WebEngine is
@@ -14,6 +17,14 @@ import sys
 # 24.04+ blocks for unconfined apps, so the page would not render there.
 if sys.platform.startswith("linux"):
     os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
+
+# A frozen Playwright looks for its Chromium inside the app bundle, where there
+# is none. Point it at the usual per-user location instead, so the Chromium the
+# app downloads (when there is no Chrome or Edge) outlives app updates.
+if getattr(sys, "frozen", False) and "PLAYWRIGHT_BROWSERS_PATH" not in os.environ:
+    from humble_bundle_keys.auth import default_browsers_path
+
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(default_browsers_path())
 
 
 def browser_test() -> str:
@@ -74,6 +85,12 @@ def self_test() -> int:
 
 
 if __name__ == "__main__":
+    if "--install-browser" in sys.argv[1:]:
+        from humble_bundle_keys.auth import install_chromium
+
+        install_chromium()
+        print("Chromium installed.")
+        sys.exit(0)
     if "--self-test" in sys.argv[1:]:
         sys.exit(self_test())
     from humble_bundle_keys.gui import run

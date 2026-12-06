@@ -190,3 +190,29 @@ def test_gui_rows():
     kept = row_json(GameKey("Kept", "steam", "AAAAA", "May 2025 Humble Choice"), now)
     assert kept["status"] == "revealed" and kept["month"] is None
     assert "key" not in kept  # keys stay in the CSV, not the page
+
+
+def test_no_browser_is_an_auth_error(fresh_channel):
+    with pytest.raises(auth.NoBrowserError):
+        auth.launch_browser(FakePlaywright(set()), headless=True)
+    assert issubclass(auth.NoBrowserError, auth.AuthError)
+
+
+def test_install_chromium_runs_the_bundled_driver(monkeypatch):
+    calls = []
+
+    class Done:
+        def __init__(self, code, err=""):
+            self.returncode, self.stdout, self.stderr = code, "", err
+
+    monkeypatch.setattr(auth.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or Done(0))
+    auth.install_chromium()
+    assert calls[0][-2:] == ["install", "chromium"]
+
+    monkeypatch.setattr(auth.subprocess, "run", lambda cmd, **kw: Done(1, "boom\nno network"))
+    with pytest.raises(auth.AuthError, match="no network"):
+        auth.install_chromium()
+
+
+def test_default_browsers_path_is_playwrights():
+    assert auth.default_browsers_path().name == "ms-playwright"

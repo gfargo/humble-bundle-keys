@@ -87,14 +87,16 @@ jobs:
           if [ "$RUNNER_OS" = "Linux" ]; then pip install 'pywebview[qt]'; fi
           echo "VERSION=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")" >> "$GITHUB_ENV"
 
-      # Google ships no Chrome for Linux arm64: the smoke tests there use
-      # Playwright's Chromium, which is what the app falls back to as well.
-      - name: Playwright Chromium (no Chrome on this runner)
-        if: matrix.name == 'linux-arm64'
-        run: python -m playwright install --with-deps chromium
-
       - name: Build
         run: pyinstaller packaging/humble-bundle-keys.spec --noconfirm
+
+      # Google ships no Chrome for Linux arm64. The app then downloads
+      # Playwright's Chromium itself, as a user's copy would.
+      - name: Chromium through the app (no Chrome on this runner)
+        if: matrix.name == 'linux-arm64'
+        run: |
+          python -m playwright install-deps chromium
+          dist/humble-bundle-keys/humble-bundle-keys --install-browser
 
       - name: Smoke test the build
         shell: bash

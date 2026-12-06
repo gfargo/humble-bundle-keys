@@ -25,6 +25,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
@@ -67,6 +69,10 @@ class AuthOptions:
 
 class AuthError(RuntimeError):
     """Raised when we can't establish an authenticated session."""
+
+
+class NoBrowserError(AuthError):
+    """No Chrome, Edge or Playwright Chromium could be started."""
 
 
 # Installed browsers to try before Playwright's own Chromium, so a packaged app
@@ -113,10 +119,41 @@ def launch_browser(playwright: Playwright, *, headless: bool) -> Browser:
             log.info("Using browser: %s", channel or "Playwright's Chromium")
         _working_channel = channel
         return browser
-    raise AuthError(
+    raise NoBrowserError(
         "No browser could be started. Install Google Chrome or Microsoft Edge, "
         "or run `playwright install chromium`. Tried: " + "; ".join(failures)
     )
+
+
+def default_browsers_path() -> Path:
+    """Where `playwright install` puts browsers on this OS."""
+    if sys.platform == "win32":
+        local = os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
+        return Path(local) / "ms-playwright"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Caches" / "ms-playwright"
+    return Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "ms-playwright"
+
+
+def install_chromium() -> None:
+    """Download Playwright's Chromium with the bundled driver.
+
+    The same as `playwright install chromium`, for builds (the desktop app)
+    that ship no `playwright` command. Raises AuthError if the download fails.
+    """
+    from playwright._impl._driver import compute_driver_executable, get_driver_env
+
+    log.info("Downloading Chromium for Playwright (about 150 MB)...")
+    done = subprocess.run(
+        [*compute_driver_executable(), "install", "chromium"],
+        env=get_driver_env(),
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode != 0:
+        detail = (done.stderr or done.stdout).strip().splitlines()[-1:] or ["no output"]
+        raise AuthError(f"Downloading Chromium failed: {detail[0]}")
+    log.info("Chromium downloaded.")
 
 
 def _ensure_state_dir(path: Path) -> None:

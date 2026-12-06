@@ -18,12 +18,13 @@ from typing import Any
 import webview
 from playwright.sync_api import sync_playwright
 
-from humble_bundle_keys import __version__, flows
+from humble_bundle_keys import __version__, auth, flows
 from humble_bundle_keys.auth import (
     DEFAULT_STATE_DIR,
     DEFAULT_STATE_PATH,
     AuthError,
     AuthOptions,
+    NoBrowserError,
     get_authenticated_context,
 )
 from humble_bundle_keys.exporter import drop_repeats, read_csv
@@ -98,12 +99,30 @@ class Api:
             return False
         return bool(self._window.create_confirmation_dialog("Change things on Humble?", message))
 
+    def _offer_chromium(self) -> bool:
+        """No Chrome or Edge here: offer Playwright's Chromium, and fetch it if asked."""
+        if self._window is None or not self._window.create_confirmation_dialog(
+            "No browser found",
+            "The app drives Google Chrome or Microsoft Edge, and neither is installed. "
+            "Download Chromium for the app instead (about 150 MB, once)?",
+        ):
+            return False
+        self.report("[cyan]Downloading Chromium (about 150 MB)...[/]")
+        auth.install_chromium()
+        self.report("[green]Chromium downloaded.[/] Trying again.")
+        return True
+
     def _run(self, work) -> dict[str, Any]:
         """Run ``work()`` unless another action is running; turn errors into data."""
         if not self._busy.acquire(blocking=False):
             return {"ok": False, "error": "Another action is still running."}
         try:
-            return {"ok": True, **(work() or {})}
+            try:
+                return {"ok": True, **(work() or {})}
+            except NoBrowserError:
+                if not self._offer_chromium():
+                    raise
+                return {"ok": True, **(work() or {})}
         except AuthError as e:
             self.report(f"[red]Sign-in failed:[/] {e}")
             return {"ok": False, "error": str(e)}
