@@ -5,6 +5,12 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **`diagnose` paging on the redesigned library.** Each page's saved HTML and screenshot were right, but its `api/*.json` list data could be the previous page's: the snapshot was taken before that page's `filterUserLibrary` response arrived, because the site keeps prefetching in the background and never goes idle. `diagnose` now waits for each page's own list response after clicking **Next**. Library calls made while `/home/keys` redirects to `/home/library` are now tagged `library` instead of `keys`.
+
 ## [0.7.1] — 2026-12-05
 
 ### Added

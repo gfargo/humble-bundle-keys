@@ -242,6 +242,28 @@ class _CaptureRegistry:
     saved_by_phase: dict[str, list[str]] = field(default_factory=dict)
 
 
+def _phase_for(phase: str, url: str) -> str:
+    """Tag a captured call. Library calls made while /home/keys is still
+    redirecting (before the caller has switched phase) count as 'library'."""
+    if phase == "keys" and is_library_url(url):
+        return "library"
+    return phase
+
+
+def _is_library_action(resp: Response) -> bool:
+    """A server-action answer from the library list (e.g. filterUserLibrary)."""
+    try:
+        request = resp.request
+        return (
+            request.method == "POST"
+            and is_library_url(resp.url)
+            and "/home/library/content/" not in resp.url
+            and bool(request.headers.get("next-action"))
+        )
+    except Exception:
+        return False
+
+
 def _attach_response_capture(page: Page, api_dir: Path) -> _CaptureRegistry:
     """Listen for any non-asset XHR on humblebundle.com and save it to api_dir.
 
@@ -299,10 +321,11 @@ def _attach_response_capture(page: Page, api_dir: Path) -> _CaptureRegistry:
                 pass
 
             reg.counter += 1
+            phase = _phase_for(reg.phase, url)
             slug = re.sub(r"[^a-zA-Z0-9]+", "-", url.split("?")[0].split("/")[-1])[-40:]
-            fname = f"{reg.counter:03d}-{reg.phase}-{slug or 'response'}.json"
+            fname = f"{reg.counter:03d}-{phase}-{slug or 'response'}.json"
             payload = {
-                "phase": reg.phase,
+                "phase": phase,
                 "url": url,
                 "status": resp.status,
                 "method": method,
@@ -313,7 +336,7 @@ def _attach_response_capture(page: Page, api_dir: Path) -> _CaptureRegistry:
             }
             (api_dir / fname).write_text(json.dumps(payload, indent=2), encoding="utf-8")
             reg.saved.append(fname)
-            reg.saved_by_phase.setdefault(reg.phase, []).append(fname)
+            reg.saved_by_phase.setdefault(phase, []).append(fname)
         except Exception as e:
             log.debug("Failed capturing response: %s", e)
 
@@ -512,6 +535,18 @@ def _wait_for_library(page: Page) -> None:
         pass
 
 
+def _next_library_page(page: Page, next_link) -> None:
+    """Click the library's Next link and wait for that page's list data.
+
+    The library keeps prefetching other routes in the background, so
+    "network idle" arrives before the list request finishes; wait for the
+    list's own server-action response instead.
+    """
+    with page.expect_response(_is_library_action, timeout=20_000):
+        next_link.click(timeout=5_000)
+    page.wait_for_timeout(1_000)  # let React render the new rows
+
+
 def _capture_library_item(page: Page, raw: Path, item: str) -> None:
     """Save one item's content page (where the Reveal button lives).
 
@@ -583,11 +618,15 @@ def _capture(opts: DiagnoseOptions) -> Path:
                     loc = page.locator(sel).first
                     if loc.count():
                         try:
-                            loc.click(timeout=3000)
-                            page.wait_for_load_state("networkidle", timeout=10_000)
+                            if site == "library":
+                                _next_library_page(page, loc)
+                            else:
+                                loc.click(timeout=3000)
+                                page.wait_for_load_state("networkidle", timeout=10_000)
                             advanced = True
                             break
-                        except Exception:
+                        except Exception as e:
+                            log.debug("Next-page attempt with %s failed: %s", sel, e)
                             continue
                 if not advanced:
                     log.info("No more pages available; stopping early.")
