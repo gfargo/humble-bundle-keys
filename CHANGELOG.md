@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`diagnose --library-item ID`** saves one item's `/home/library/content/<id>` page (where the **Reveal** button is) into `library-item/`. Takes the id or the full link; a malformed value exits 2 before the browser starts. Read-only: Reveal is never clicked.
+- **`diagnose --library-item ID`** saves one item's `/home/library/content/<id>` page (where the **Reveal** button is) into `library-item/`. Takes the id or the full link; a malformed value exits 2 before the browser starts. Read-only: Reveal is never clicked. Its screenshot stays in `raw/`, because the page shows the revealed key on screen; `safe-to-share` gets the redacted HTML only.
 
 ### Fixed
 

@@ -31,8 +31,8 @@ screenshots):
       page-01.html
       page-01.png
       api/...
-      library-item/...
-      membership/...
+      library-item/...    ← HTML only; the screenshot can show the key
+      membership/...      ← HTML only, for the same reason
       console.log
       manifest.json
     safe-to-share.zip     ← convenience zip of the above
@@ -689,8 +689,9 @@ def sanitise_capture(base: Path) -> Path:
         sub_safe.mkdir(parents=True, exist_ok=True)
         for src in sorted(sub_raw.glob("*.html")):
             _sanitise_html_file(src, sub_safe / src.name)
-        for src in sorted(sub_raw.glob("*.png")):
-            shutil.copy2(src, sub_safe / src.name)
+        # No screenshots here: these pages show the revealed key on screen
+        # (the item page prints it next to the copy button), and text
+        # redaction can't reach pixels. They stay in raw/ only.
         if (sub_raw / "console.log").exists():
             _sanitise_console_file(sub_raw / "console.log", sub_safe / "console.log")
     # Console

@@ -333,6 +333,7 @@ def test_sanitise_capture_includes_library_item_without_key(tmp_path) -> None:
     (raw / "library-item" / "content.html").write_text(
         f"<script>self.__next_f.push([1,{flight}])</script>", encoding="utf-8"
     )
+    (raw / "library-item" / "content.png").write_bytes(b"\x89PNG key on screen")
     (raw / "page-01.html").write_text(
         f'<div data-x="{ODD_KEY}">AAAAA-BBBBB-CCCCC</div>', encoding="utf-8"
     )
@@ -347,5 +348,9 @@ def test_sanitise_capture_includes_library_item_without_key(tmp_path) -> None:
     assert ODD_KEY not in api_json and "my-steam-name" not in api_json
     assert "AAAAA-BBBBB-CCCCC" not in (safe / "page-01.html").read_text(encoding="utf-8")
 
+    # The item page shows the revealed key on screen: no screenshot leaves raw/.
+    assert not (safe / "library-item" / "content.png").exists()
+
     with zipfile.ZipFile(bundle_zip(safe)) as zf:
         assert "safe-to-share/library-item/content.html" in zf.namelist()
+        assert "safe-to-share/library-item/content.png" not in zf.namelist()
