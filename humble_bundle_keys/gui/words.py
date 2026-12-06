@@ -9,10 +9,12 @@ happened and what to do next. The CLI's own output does not change.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from humble_bundle_keys.auth import AuthError, NoBrowserError
+from humble_bundle_keys.expiry import EXPIRED, REVEALED, UNREVEALED
 
 SIGN_IN_HANDOFF = (
     "A browser window will open: sign in to Humble there, including your 2FA "
@@ -44,9 +46,9 @@ _REWRITES: list[tuple[re.Pattern[str], _Rewrite]] = [
     ),
     (
         re.compile(r"^Library path succeeded — (\d+) keys \((\d+) revealed\)$"),
-        # The rest are unrevealed or expired; the scan doesn't say which, the
-        # status chips do. So name only the revealed count.
-        lambda m: f"Read {_n(m[1], 'key')}, {m[2]} of them revealed.",
+        # The scan can't tell unrevealed from expired, so the split comes
+        # after saving, from key_split (counted like the status chips).
+        lambda m: f"Read {_n(m[1], 'key')} from your library.",
     ),
     (
         re.compile(r"^Library path failed and --scraper=library: (.*)$"),
@@ -102,6 +104,21 @@ NO_BROWSER_BODY = (
 )
 
 BUSY = "Wait for the current task to finish, then try again."
+
+
+def key_split(statuses: Iterable[str]) -> str:
+    """'6 revealed, 4 unrevealed, 2 expired.' for the given key_status values.
+
+    Counted the same way as the table's status chips. Zero counts are left
+    out, except that an empty list says so.
+    """
+    counts = Counter(statuses)
+    parts = [
+        f"{counts[status]} {status}"
+        for status in (REVEALED, UNREVEALED, EXPIRED)
+        if counts[status]
+    ]
+    return (", ".join(parts) + ".") if parts else "No keys."
 
 
 def _n(count: str | int, noun: str) -> str:

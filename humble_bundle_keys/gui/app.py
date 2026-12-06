@@ -27,6 +27,7 @@ from humble_bundle_keys.auth import (
     NoBrowserError,
     get_authenticated_context,
 )
+from humble_bundle_keys.expiry import key_status
 from humble_bundle_keys.exporter import drop_repeats, read_csv
 from humble_bundle_keys.gui import words
 from humble_bundle_keys.gui.page import month_slug, page_html
@@ -307,13 +308,18 @@ class Api:
         self._rows, n = flows.export(rows, target, merge=True)
         self._remember(target)
         kept = " Keys already in that file were kept." if existed else ""
-        self.report(f"[green]Saved {n} keys to {target}.[/]{kept}")
+        self.report(f"[green]Saved {n} keys to {target}.[/]{kept} {self._split()}")
         return self._table()
+
+    def _split(self) -> str:
+        """The loaded keys by status, counted like the table's chips."""
+        now = datetime.now(timezone.utc)
+        return words.key_split(key_status(row, now) for row in self._rows)
 
     def _open(self, path: Path) -> dict[str, Any]:
         self._rows = read_csv(path)
         self._remember(path)
-        self.report(f"Opened {path}: {len(self._rows)} keys.")
+        self.report(f"Opened {path}: {len(self._rows)} keys. {self._split()}")
         return self._table()
 
     def _remember(self, path: Path) -> None:

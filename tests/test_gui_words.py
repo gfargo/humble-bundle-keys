@@ -18,7 +18,7 @@ from humble_bundle_keys.gui import words
         ("Found 1 library entries with a key", "Found 1 key. Reading their details..."),
         (
             "Library path succeeded — 412 keys (390 revealed)",
-            "Read 412 keys, 390 of them revealed.",
+            "Read 412 keys from your library.",
         ),
         (
             "--browser-claim (Next.js site): month May 2025, up to 100 item(s), "
@@ -99,3 +99,17 @@ def test_page_inlines_every_font():
     assert "/*FONTS*/" not in html
     assert month_slug(" May 2025 ") == "may-2025"
     assert month_slug("/may-2025/") == "may-2025"
+
+
+@pytest.mark.parametrize(
+    ("statuses", "expected"),
+    [
+        (["revealed"] * 6 + ["unrevealed"] * 4 + ["expired"] * 2,
+         "6 revealed, 4 unrevealed, 2 expired."),
+        (["expired", "revealed", "expired"], "1 revealed, 2 expired."),
+        (["unrevealed"], "1 unrevealed."),
+        ([], "No keys."),
+    ],
+)
+def test_key_split_matches_the_status_chips(statuses, expected):
+    assert words.key_split(statuses) == expected
