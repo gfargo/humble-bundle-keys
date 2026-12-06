@@ -16,6 +16,7 @@ from humble_bundle_keys.diagnose import (
     GAMEKEY_URL_PARAM,
     KEY_PATTERN,
     _is_static_asset,
+    _phase_for,
     _redact_headers,
     _sanitise_json,
     _sanitise_text,
@@ -349,3 +350,11 @@ def test_sanitise_capture_includes_library_item_without_key(tmp_path) -> None:
 
     with zipfile.ZipFile(bundle_zip(safe)) as zf:
         assert "safe-to-share/library-item/content.html" in zf.namelist()
+
+
+def test_phase_for_tags_library_calls_made_during_the_redirect() -> None:
+    lib = "https://www.humblebundle.com/home/library?page=2"
+    assert _phase_for("keys", lib) == "library"
+    assert _phase_for("keys", "https://www.humblebundle.com/api/v1/user/order") == "keys"
+    assert _phase_for("membership", lib) == "membership"
+    assert _phase_for("library-item", lib) == "library-item"

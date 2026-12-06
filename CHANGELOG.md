@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`diagnose` on Humble's redesigned site.** It loaded `/home/keys` and paged with the old table's selectors, so on the new site it saved one snapshot of whatever `/home/library` showed and stopped. It now notices the redirect, waits for the library to render, pages with the library's **Next** link, tags captured server-action calls (`filterUserLibrary`) as `library`, and records `"site": "library"` or `"keys"` in `manifest.json`.
+- **`diagnose` on Humble's redesigned site.** It loaded `/home/keys` and paged with the old table's selectors, so on the new site it saved one snapshot of whatever `/home/library` showed and stopped. It now notices the redirect, waits for the library to render, pages with the library's **Next** link (waiting for each page's own list response, since the site keeps prefetching in the background), tags captured server-action calls (`filterUserLibrary`) as `library` (including the ones made during the redirect), and records `"site": "library"` or `"keys"` in `manifest.json`.
 - **`diagnose` sanitiser and the new library's data.** The library sends keys as `redemptionData.keyFormatted`, plus `externalAccountName` (the store account a key went to), and embeds the same data as an escaped JSON string in the page HTML. Both fields are now redacted in JSON and in text, escaped or not, so keys that don't look like `XXXXX-XXXXX-XXXXX` no longer slip through. A field named `email` is redacted too.
 
 ## [0.7.0] — 2026-12-05
