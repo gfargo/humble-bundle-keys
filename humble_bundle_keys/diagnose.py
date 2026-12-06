@@ -1,4 +1,9 @@
-"""Read-only diagnostic capture for the Humble keys page.
+"""Read-only diagnostic capture for the Humble library.
+
+Covers both versions of Humble's site: the old ``/home/keys`` table and,
+since the November 2026 redesign, the Next.js library at ``/home/library``
+(``/home/keys`` now redirects there). The capture follows the redirect and
+records which site it saw in the manifest.
 
 Goal
 ----
@@ -6,21 +11,28 @@ Produce a single shareable .zip archive of artifacts that lets a maintainer
 debug selector or API-shape changes WITHOUT exposing the user's actual keys
 or PII.
 
-What we capture (per-page HTML + JSON XHR responses + console + screenshots):
+What we capture (per-page HTML + XHR / server-action responses + console +
+screenshots):
 
   diagnose-<timestamp>/
     raw/                  ← contains the user's real keys; NEVER share
-      page-01.html
+      page-01.html        ← keys table (old site) or library list (new site)
       page-01.png
       api/
-        order-list.json
-        order-XXXX.json
+        001-keys-order.json        (old site: JSON API)
+        001-library-library.json   (new site: filterUserLibrary server action)
+      library-item/       ← only with --library-item ID (new site)
+        content.html
+        content.png
+      membership/         ← only with --membership-page SLUG
       console.log
       trace.zip
     safe-to-share/        ← sanitised copies, OK to attach to a GH issue
       page-01.html
       page-01.png
       api/...
+      library-item/...    ← HTML only; the screenshot can show the key
+      membership/...      ← HTML only, for the same reason
       console.log
       manifest.json
     safe-to-share.zip     ← convenience zip of the above
@@ -33,6 +45,10 @@ Sanitisation rules
 * Humble ``gamekey`` URL params →       ``REDACTED-GAMEKEY``
 * Any ``redeemed_key_val`` in JSON →    ``"REDACTED-KEY"``
 * Any ``customer_email`` / ``download_email`` JSON field → REDACTED
+* The same field names (and the new site's ``keyFormatted`` /
+  ``externalAccountName``) when they appear as text, e.g. inside the
+  escaped React flight payload embedded in the library's HTML →
+  ``REDACTED-KEY`` / ``REDACTED``
 * Order ``human_name``s and ``machine_name``s are left intact —
   those are public bundle/game names.
 
@@ -63,6 +79,9 @@ from humble_bundle_keys import __version__
 from humble_bundle_keys.auth import AuthOptions, get_authenticated_context
 
 KEYS_URL = "https://www.humblebundle.com/home/keys"
+# Humble's November 2026 redesign redirects KEYS_URL here.
+LIBRARY_URL = "https://www.humblebundle.com/home/library"
+LIBRARY_CONTENT_URL = "https://www.humblebundle.com/home/library/content/"
 
 # Same shape as scraper.KEY_PATTERN but anchored as a word boundary on both sides.
 KEY_PATTERN = re.compile(
@@ -90,7 +109,22 @@ SENSITIVE_JSON_KEYS = {
     "shipping_address_line_1",
     "shipping_address_line_2",
     "phone_number",
+    # Redesigned (Next.js) library: the revealed key, and the name of the
+    # store account it was redeemed to.
+    "keyformatted",
+    "externalaccountname",
+    "email",
 }
+
+# The same fields written as text: inside HTML, or inside a server-action
+# response we could only save as raw text. The redesigned library embeds its
+# data as a JSON string in <script> tags, so quotes may be backslash-escaped
+# (\"keyFormatted\":\"...\"). Matches string values only; nulls stay as they are.
+SENSITIVE_FIELD_IN_TEXT = re.compile(
+    r'(\\{0,3}"(' + "|".join(sorted(SENSITIVE_JSON_KEYS)) + r')\\{0,3}"\s*:\s*\\{0,3}")'
+    r'([^"\\]*)',
+    re.IGNORECASE,
+)
 
 # HTTP headers we never write to disk — these contain auth secrets that would
 # let anyone replay the user's session if they got hold of the bundle.
@@ -139,7 +173,7 @@ log = logging.getLogger(__name__)
 @dataclass
 class DiagnoseOptions:
     output_dir: Path
-    pages: int = 2  # how many pages of the keys table to capture
+    pages: int = 2  # how many pages of the keys table / library list to capture
     headless: bool = True
     # If set, ALSO visit /membership/<slug> in a headed browser and capture
     # XHRs while the user manually clicks "Get Game on Steam" once. Used to
@@ -148,10 +182,19 @@ class DiagnoseOptions:
     # How long (seconds) to leave the membership browser open for the user
     # to interact with. Default 10 minutes.
     membership_wait_s: int = 600
+    # If set (redesigned site), ALSO load /home/library/content/<id>, the
+    # page with the Reveal button, and save it. Read-only: nothing is clicked.
+    library_item: str | None = None
+
+
+def _redact_field_value(m: re.Match[str]) -> str:
+    name = m.group(2).lower()
+    return m.group(1) + ("REDACTED-KEY" if "key" in name else "REDACTED")
 
 
 def _sanitise_text(s: str) -> str:
     """Run all the regex-based sanitisations over an arbitrary string."""
+    s = SENSITIVE_FIELD_IN_TEXT.sub(_redact_field_value, s)
     s = KEY_PATTERN.sub("REDACTED-KEY", s)
     s = EMAIL_PATTERN.sub("REDACTED@example.com", s)
     s = GAMEKEY_URL_PARAM.sub(r"\1REDACTED-GAMEKEY", s)
@@ -427,6 +470,69 @@ def _capture_membership_page(
     )
 
 
+KEYS_NEXT_SELECTORS = [
+    "a.jump-arrow.right:not(.disabled)",
+    "[class*='pagination'] [aria-label='Next']",
+    "button[aria-label='Next page']",
+]
+# The redesigned library's numbered pagination ends in a "Next" link.
+LIBRARY_NEXT_SELECTORS = [
+    'nav[aria-label="pagination"] a:has-text("Next"):not([aria-disabled="true"])',
+]
+
+
+def is_library_url(url: str) -> bool:
+    """True when a page is on the redesigned /home/library (not /home/keys)."""
+    return "/home/library" in (url or "") and "/home/keys" not in (url or "")
+
+
+def library_item_url(item: str) -> str:
+    """Accept a bare content id or a full /home/library/content/<id> link."""
+    item = (item or "").strip()
+    if "/home/library/content/" in item:
+        item = item.split("/home/library/content/", 1)[1]
+    item = item.split("?", 1)[0].split("#", 1)[0].strip("/")
+    if not item or not re.fullmatch(r"[A-Za-z0-9_\-]+", item):
+        raise ValueError(f"not a library content id or link: {item!r}")
+    return LIBRARY_CONTENT_URL + item
+
+
+def _wait_for_library(page: Page) -> None:
+    """Give the library list time to render before the first snapshot."""
+    try:
+        page.get_by_placeholder("Search by name").first.wait_for(
+            state="visible", timeout=30_000
+        )
+    except Exception as e:
+        log.warning("The library search box never appeared (%s); capturing anyway.",
+                    str(e)[:80])
+    try:
+        page.wait_for_load_state("networkidle", timeout=10_000)
+    except Exception:
+        pass
+
+
+def _capture_library_item(page: Page, raw: Path, item: str) -> None:
+    """Save one item's content page (where the Reveal button lives).
+
+    Read-only: we load the page and save it, but never click Reveal, which
+    would use up the key's claim on Humble's side.
+    """
+    item_dir = raw / "library-item"
+    item_dir.mkdir(parents=True, exist_ok=True)
+    url = library_item_url(item)
+    log.info("Loading library item page %s (read-only)...", url)
+    try:
+        page.goto(url, wait_until="networkidle", timeout=30_000)
+    except Exception as e:
+        log.warning("Navigation to %s had issues (%s); continuing anyway.", url, e)
+    try:
+        (item_dir / "content.html").write_text(page.content(), encoding="utf-8")
+        page.screenshot(path=str(item_dir / "content.png"), full_page=True)
+    except Exception as e:
+        log.warning("Failed to capture the library item page: %s", e)
+
+
 def _capture(opts: DiagnoseOptions) -> Path:
     """Run the live capture. Returns path to the raw/ subdirectory."""
     timestamp = time.strftime("%Y%m%d-%H%M%S")
@@ -455,6 +561,14 @@ def _capture(opts: DiagnoseOptions) -> Path:
 
             log.info("Loading keys page (read-only)...")
             page.goto(KEYS_URL, wait_until="networkidle")
+            site = "library" if is_library_url(page.url) else "keys"
+            if site == "library":
+                log.info(
+                    "The keys page redirected to %s (Humble's redesigned site); "
+                    "capturing the library instead.", page.url,
+                )
+                registry.phase = "library"
+                _wait_for_library(page)
 
             for i in range(1, max(1, opts.pages) + 1):
                 # Save HTML + screenshot.
@@ -465,11 +579,7 @@ def _capture(opts: DiagnoseOptions) -> Path:
                     break
                 # Try to advance pagination.
                 advanced = False
-                for sel in [
-                    "a.jump-arrow.right:not(.disabled)",
-                    "[class*='pagination'] [aria-label='Next']",
-                    "button[aria-label='Next page']",
-                ]:
+                for sel in LIBRARY_NEXT_SELECTORS if site == "library" else KEYS_NEXT_SELECTORS:
                     loc = page.locator(sel).first
                     if loc.count():
                         try:
@@ -488,6 +598,10 @@ def _capture(opts: DiagnoseOptions) -> Path:
             # The response listener attached above continues capturing into api_dir,
             # but we flip the registry's phase to "membership" so per-file
             # filenames are tagged accordingly.
+            if opts.library_item:
+                registry.phase = "library-item"
+                _capture_library_item(page, raw, opts.library_item)
+
             if opts.membership_page:
                 _capture_membership_page(
                     page, raw, opts.membership_page, opts.membership_wait_s, registry
@@ -507,6 +621,10 @@ def _capture(opts: DiagnoseOptions) -> Path:
                 "version": __version__,
                 "captured_at": timestamp,
                 "pages_captured": opts.pages,
+                # "library" = redesigned site (/home/keys redirected to
+                # /home/library); "keys" = old site.
+                "site": site,
+                "library_item": bool(opts.library_item),
                 "schema": "diagnose-v1",
             },
             indent=2,
@@ -562,17 +680,20 @@ def sanitise_capture(base: Path) -> Path:
     # together here. Identify by URL inside each JSON file.
     for src in sorted((raw / "api").glob("*.json")):
         _sanitise_json_file(src, safe / "api" / src.name)
-    # Membership-page HTML + screenshots, if present.
-    mem_raw = raw / "membership"
-    if mem_raw.exists():
-        mem_safe = safe / "membership"
-        mem_safe.mkdir(parents=True, exist_ok=True)
-        for src in sorted(mem_raw.glob("*.html")):
-            _sanitise_html_file(src, mem_safe / src.name)
-        for src in sorted(mem_raw.glob("*.png")):
-            shutil.copy2(src, mem_safe / src.name)
-        if (mem_raw / "console.log").exists():
-            _sanitise_console_file(mem_raw / "console.log", mem_safe / "console.log")
+    # Membership-page and library-item HTML + screenshots, if present.
+    for sub in ("membership", "library-item"):
+        sub_raw = raw / sub
+        if not sub_raw.exists():
+            continue
+        sub_safe = safe / sub
+        sub_safe.mkdir(parents=True, exist_ok=True)
+        for src in sorted(sub_raw.glob("*.html")):
+            _sanitise_html_file(src, sub_safe / src.name)
+        # No screenshots here: these pages show the revealed key on screen
+        # (the item page prints it next to the copy button), and text
+        # redaction can't reach pixels. They stay in raw/ only.
+        if (sub_raw / "console.log").exists():
+            _sanitise_console_file(sub_raw / "console.log", sub_safe / "console.log")
     # Console
     if (raw / "console.log").exists():
         _sanitise_console_file(raw / "console.log", safe / "console.log")

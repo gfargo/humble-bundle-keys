@@ -6,6 +6,11 @@ in artifacts users share publicly.
 
 from __future__ import annotations
 
+import json
+import zipfile
+
+import pytest
+
 from humble_bundle_keys.diagnose import (
     EMAIL_PATTERN,
     GAMEKEY_URL_PARAM,
@@ -14,6 +19,10 @@ from humble_bundle_keys.diagnose import (
     _redact_headers,
     _sanitise_json,
     _sanitise_text,
+    bundle_zip,
+    is_library_url,
+    library_item_url,
+    sanitise_capture,
 )
 
 # ---------------------------------------------------------------------------
@@ -227,3 +236,121 @@ def test_is_static_asset_passes_api_urls() -> None:
         "https://www.humblebundle.com/membership/march-2026",
     ]:
         assert not _is_static_asset(url), url
+
+
+# ---------------------------------------------------------------------------
+# Redesigned (Next.js) library
+# ---------------------------------------------------------------------------
+
+# A key in a format KEY_PATTERN alone would miss (lowercase, odd grouping).
+ODD_KEY = "abc12-def34-ghi56-jk"
+
+
+def _library_entry(key: str) -> dict:
+    return {
+        "id": "abc123",
+        "title": "Game A",
+        "subTitle": "May 2025 Humble Choice",
+        "entitlements": {
+            "keys": [
+                {
+                    "title": "Game A",
+                    "redemptionData": {
+                        "keyFormatted": key,
+                        "externalOrderStatus": None,
+                        "externalAccountName": "my-steam-name",
+                    },
+                    "redeemedAt": "2026-02-04T00:00:00.000Z",
+                }
+            ]
+        },
+    }
+
+
+def test_sanitise_json_redacts_key_formatted_and_account_name() -> None:
+    out = _sanitise_json(_library_entry(ODD_KEY))
+    data = out["entitlements"]["keys"][0]["redemptionData"]
+    assert data["keyFormatted"] == "REDACTED-KEY"
+    assert data["externalAccountName"] == "REDACTED"
+    assert data["externalOrderStatus"] is None
+    assert out["title"] == "Game A"
+
+
+def test_sanitise_text_redacts_fields_in_plain_json_text() -> None:
+    text = json.dumps({"results": [_library_entry(ODD_KEY)]})
+    out = _sanitise_text(text)
+    assert ODD_KEY not in out
+    assert "my-steam-name" not in out
+    assert '"keyFormatted": "REDACTED-KEY"' in out
+    assert "May 2025 Humble Choice" in out
+
+
+def test_sanitise_text_redacts_fields_in_escaped_flight_payload() -> None:
+    """The library HTML embeds its data as a JSON string inside <script>."""
+    flight = '1f:["$","div",null,' + json.dumps(_library_entry(ODD_KEY)) + "]\n"
+    html = f"<script>self.__next_f.push([1,{json.dumps(flight)}])</script>"
+    assert '\\"keyFormatted\\"' in html  # really escaped
+    out = _sanitise_text(html)
+    assert ODD_KEY not in out
+    assert "my-steam-name" not in out
+    assert "REDACTED-KEY" in out
+    assert "Game A" in out
+
+
+def test_sanitise_text_leaves_null_and_unrelated_fields() -> None:
+    text = '{"keyFormatted":null,"keyType":"steam","title":"Keyforge"}'
+    assert _sanitise_text(text) == text
+
+
+def test_is_library_url() -> None:
+    assert is_library_url("https://www.humblebundle.com/home/library")
+    assert is_library_url("https://www.humblebundle.com/home/library?tab=purchased")
+    assert not is_library_url("https://www.humblebundle.com/home/keys")
+    assert not is_library_url("https://auth.humblebundle.com/login")
+    assert not is_library_url("")
+
+
+def test_library_item_url_accepts_id_or_link() -> None:
+    expected = "https://www.humblebundle.com/home/library/content/abc-123_x"
+    assert library_item_url("abc-123_x") == expected
+    assert library_item_url(
+        "https://www.humblebundle.com/home/library/content/abc-123_x?ref=1"
+    ) == expected
+    assert library_item_url("/home/library/content/abc-123_x/") == expected
+
+
+@pytest.mark.parametrize("bad", ["", "   ", "../etc", "a b", "https://example.com/x?y"])
+def test_library_item_url_rejects_junk(bad: str) -> None:
+    with pytest.raises(ValueError):
+        library_item_url(bad)
+
+
+def test_sanitise_capture_includes_library_item_without_key(tmp_path) -> None:
+    raw = tmp_path / "raw"
+    (raw / "api").mkdir(parents=True)
+    (raw / "library-item").mkdir()
+    flight = json.dumps(json.dumps(_library_entry(ODD_KEY)))
+    (raw / "library-item" / "content.html").write_text(
+        f"<script>self.__next_f.push([1,{flight}])</script>", encoding="utf-8"
+    )
+    (raw / "library-item" / "content.png").write_bytes(b"\x89PNG key on screen")
+    (raw / "page-01.html").write_text(
+        f'<div data-x="{ODD_KEY}">AAAAA-BBBBB-CCCCC</div>', encoding="utf-8"
+    )
+    (raw / "api" / "001-library-library.json").write_text(
+        json.dumps({"response_body": {"_raw_text": json.dumps(_library_entry(ODD_KEY))}}),
+        encoding="utf-8",
+    )
+    safe = sanitise_capture(tmp_path)
+    item_html = (safe / "library-item" / "content.html").read_text(encoding="utf-8")
+    api_json = (safe / "api" / "001-library-library.json").read_text(encoding="utf-8")
+    assert ODD_KEY not in item_html and "REDACTED-KEY" in item_html
+    assert ODD_KEY not in api_json and "my-steam-name" not in api_json
+    assert "AAAAA-BBBBB-CCCCC" not in (safe / "page-01.html").read_text(encoding="utf-8")
+
+    # The item page shows the revealed key on screen: no screenshot leaves raw/.
+    assert not (safe / "library-item" / "content.png").exists()
+
+    with zipfile.ZipFile(bundle_zip(safe)) as zf:
+        assert "safe-to-share/library-item/content.html" in zf.namelist()
+        assert "safe-to-share/library-item/content.png" not in zf.namelist()
