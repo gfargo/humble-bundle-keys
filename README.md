@@ -68,7 +68,8 @@ Standalone builds (no Python needed) are attached to each
 
 | | Packages |
 |---|---|
-| macOS (Apple silicon, Intel) | `.dmg`, `.zip` |
+| macOS, Apple silicon (M1 and later) | `-macos-arm64.dmg`, `-macos-arm64.zip` |
+| macOS, Intel | `-macos-x64.dmg`, `-macos-x64.zip` |
 | Windows (x64) | installer (`-setup.exe`, no admin needed), portable `.zip` |
 | Linux (x64, arm64) | `.AppImage`, `.deb`, `.rpm`, `.tar.gz` |
 
