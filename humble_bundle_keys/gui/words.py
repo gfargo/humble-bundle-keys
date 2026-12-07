@@ -107,6 +107,70 @@ BUSY = "Wait for the current task to finish, then try again."
 
 RELEASES_URL = "https://github.com/gfargo/humble-bundle-keys/releases/latest"
 
+# The About panel and the footer. Links open in the reader's own browser.
+ABOUT_PURPOSE = (
+    "Humble Bundle Keys reads your Humble Bundle library and saves every game key "
+    "to one CSV, so you can see what you own, which keys you haven't revealed yet, "
+    "and which ones are about to expire. It only reads your library, and it asks "
+    "before it reveals anything."
+)
+ABOUT_LICENSE = "Free and open source under the MIT License."
+AUTHOR_HANDLE = "gfargo"
+SPONSOR_PITCH = (
+    "If the app saved you a key or some time, I'd really appreciate the help. "
+    "Humble changes its pages every so often, and sponsors cover the hours it "
+    "takes to keep up."
+)
+HIRE_PITCH = (
+    "I'm @gfargo. I love building open source tools like this one, and I help "
+    "businesses of every size with their software projects. If you have one in "
+    "mind, I'd love to hear about it."
+)
+
+# Named links the page may open. The page passes a name, never a URL.
+LINKS = {
+    "author": "https://github.com/gfargo",
+    "sponsor": "https://github.com/sponsors/gfargo",
+    "hire": "https://griffen.codes/consulting",
+    "repo": "https://github.com/gfargo/humble-bundle-keys",
+    "docs": "https://github.com/gfargo/humble-bundle-keys/wiki/Desktop-App",
+    "releases": RELEASES_URL,
+}
+ISSUES_NEW_URL = "https://github.com/gfargo/humble-bundle-keys/issues/new"
+
+
+def update_text(result: dict) -> tuple[str, str]:
+    """(level, message) for the Activity log after an update check."""
+    if result.get("error"):
+        return "warning", f"Couldn't check for updates. {result['error']}"
+    latest = result.get("latest", "")
+    if not result.get("available"):
+        return "info", f"You're up to date: {latest} is the latest version."
+    if result.get("file"):
+        how = f"Download {result['file']} from the release page."
+    elif result.get("pip"):
+        how = f"Update with: {result['pip']}"
+    else:
+        how = "Download it from the release page."
+    return "success", f"Version {latest} is available. {how}"
+
+
+def problem_report_body(version: str, system: str, machine: str, frozen: bool) -> str:
+    """The text a new GitHub issue starts with. No log contents, no paths."""
+    build = "standalone app" if frozen else "pip install"
+    return (
+        "**What happened?**\n\n\n"
+        "**What did you expect?**\n\n\n"
+        "**Steps to reproduce**\n\n1. \n\n"
+        "---\n"
+        f"- App version: {version} ({build})\n"
+        f"- System: {system} ({machine})\n\n"
+        "The app writes a debug log for each session to "
+        "`~/.humble-bundle-keys/runs/` (Help > Open Log Folder). Attaching it helps. "
+        "It lists your game titles and the Humble pages the app opened, so read it "
+        "before you attach it."
+    )
+
 
 def rosetta_notice(version: str) -> str:
     """The warning for the Intel app running on an Apple silicon Mac."""

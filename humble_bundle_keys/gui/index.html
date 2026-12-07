@@ -32,7 +32,7 @@
   html, body { height: 100%; margin: 0; }
   body {
     background: var(--bg); color: var(--ink); font: 15px/1.45 var(--sans);
-    display: grid; grid-template-rows: auto auto 1fr; overflow: hidden;
+    display: grid; grid-template-rows: auto auto 1fr auto; overflow: hidden;
     -webkit-user-select: none; user-select: none;
     font-variant-numeric: tabular-nums;
   }
@@ -157,6 +157,49 @@
   dialog p { margin: 0 0 12px; font-size: 15px; white-space: pre-line; }
   dialog .warning { color: var(--warn); font-weight: 600; }
   dialog .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+
+  /* Footer: version, credit, and the two ways to support the work. */
+  footer {
+    display: flex; align-items: center; gap: 8px; padding: 7px 24px;
+    border-top: 1px solid var(--line); font-size: 13px; color: var(--muted);
+  }
+  .sep { color: #8f8c84; }
+  footer button.link { font-size: 13px; font-weight: 500; color: var(--muted); }
+  footer button.link:hover:not(:disabled) { color: var(--ink); }
+  /* News, not an action competing with Export: the pale accent tint, like the status pills. */
+  footer button.update {
+    background: var(--accent-pale); color: var(--accent-hover); border-color: transparent;
+    border-radius: 99px; padding: 2px 11px; font-size: 13px; margin-right: 4px;
+  }
+  footer button.update:hover:not(:disabled) { border-color: var(--accent); }
+
+  /* About: who made it and what it does, then one panel for support, then updates.
+     One filled button (Sponsor); groups are separated by space and one tone step, not rules. */
+  #about { max-width: 520px; padding: 28px; }
+  #about .about-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+  #about .about-head .mark { width: 48px; height: 48px; border-radius: 10px; font-size: 30px; }
+  #about .about-head h3 { margin: 0 0 2px; font-size: 28px; }
+  #about .about-head .sub { font-size: 14px; }
+  #about .about-head button.link { font-size: 14px; }
+  #about p { white-space: normal; }
+  #about .meta { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
+  #about .meta button.link { font-size: 14px; }
+  #about .support { background: var(--bg); border-radius: 8px; padding: 4px 16px; margin-bottom: 20px; }
+  #about .cta { padding: 14px 0; }
+  #about .cta + .cta { border-top: 1px solid var(--line); }
+  #about .cta p { margin: 0 0 10px; font-size: 14px; color: var(--ink); }
+  #about .cta button { white-space: nowrap; }
+  #about .updates { display: flex; align-items: center; gap: 12px; }
+  #about .updates label { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  #about .updates input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+  #about .update-status { min-height: 20px; margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+  #about .update-status.success { color: var(--ok); font-weight: 600; }
+  #about .update-status.warning { color: var(--warn); }
+  #about .actions { margin-top: 12px; }
+  #about.has-update .support button.primary {
+    background: var(--card); color: var(--ink); border-color: var(--line);
+    transition: none;
+  }
 </style>
 </head>
 <body>
@@ -234,6 +277,49 @@
   </aside>
 </div>
 
+<footer>
+  <button class="update" id="update-available" hidden></button>
+  <span id="footer-version"></span>
+  <span class="sep" aria-hidden="true">·</span>
+  <span>by <button class="link" data-link="author" title="github.com/gfargo, opens in your browser">@gfargo</button></span>
+  <span class="spacer"></span>
+  <button class="link" data-link="sponsor" title="GitHub Sponsors, opens in your browser">Sponsor</button>
+  <span class="sep" aria-hidden="true">·</span>
+  <button class="link" data-link="hire" title="griffen.codes/consulting, opens in your browser">Work with me</button>
+  <span class="sep" aria-hidden="true">·</span>
+  <button class="link" id="footer-about" aria-haspopup="dialog">About</button>
+</footer>
+
+<dialog id="about" aria-labelledby="about-h" aria-describedby="about-purpose">
+  <div class="about-head">
+    <span class="mark" aria-hidden="true">K</span>
+    <div>
+      <h3 id="about-h">Humble Bundle Keys</h3>
+      <div class="sub"><span id="about-version"></span> <span class="sep" aria-hidden="true">·</span>
+        by <button class="link" data-link="author" title="github.com/gfargo, opens in your browser">@gfargo</button></div>
+    </div>
+  </div>
+  <p id="about-purpose"></p>
+  <p class="meta"><span id="about-license"></span>
+    <button class="link" data-link="repo">Source code</button> <span class="sep" aria-hidden="true">·</span>
+    <button class="link" data-link="docs">Help</button></p>
+  <div class="support" role="group" aria-label="Support the app">
+    <div class="cta"><p id="about-sponsor"></p>
+      <button class="primary" data-link="sponsor" aria-describedby="about-sponsor">Sponsor on GitHub</button></div>
+    <div class="cta"><p id="about-hire"></p>
+      <button data-link="hire" aria-describedby="about-hire">Work with me</button></div>
+  </div>
+  <div class="updates">
+    <label><input type="checkbox" id="auto-update"> Check for updates when the app opens</label>
+    <button id="about-updates">Check now</button>
+  </div>
+  <p class="update-status" id="about-update-status" role="status"></p>
+  <div class="actions">
+    <button id="about-get" class="primary" hidden>Open the release page</button>
+    <button id="about-close">Close</button>
+  </div>
+</dialog>
+
 <dialog id="confirm" aria-labelledby="confirm-h">
   <h3 id="confirm-h"></h3>
   <p id="confirm-body"></p>
@@ -263,6 +349,58 @@ window.hbk = {
     if (atBottom) log.scrollTop = log.scrollHeight;
   },
 };
+
+/* Menu bar commands (gui/menus.py). Each does what its button does. */
+hbk.command = (name) => {
+  switch (name) {
+    case "open": if (!S.busy) $("open").click(); break;
+    case "export": if (!S.busy) $("export").click(); break;
+    case "about": showAbout(); break;
+    case "updates": checkUpdates(true); break;
+    case "report": api().report_problem(); break;
+    case "logs": api().open_log_folder(); break;
+    default: api().open_link(name);
+  }
+};
+
+let aboutOpener = null;
+async function showAbout() {
+  const d = $("about");
+  if (d.open) return;
+  const a = await api().about();
+  $("about-version").textContent = "Version " + a.version;
+  $("about-purpose").textContent = a.purpose;
+  $("about-license").textContent = a.license;
+  $("about-sponsor").textContent = a.sponsor_pitch;
+  $("about-hire").textContent = a.hire_pitch;
+  $("auto-update").checked = a.auto_update_check;
+  setUpdateStatus("", "");
+  aboutOpener = document.activeElement;
+  d.showModal();
+  $("about-close").focus();
+}
+
+/* Manual checks report in Activity either way; the launch check only when there's news. */
+async function checkUpdates(manual) {
+  const r = await api().check_updates(manual);
+  if (r && r.available) {
+    const b = $("update-available");
+    b.textContent = `Get version ${r.latest}`;
+    b.title = r.file ? `Opens the release page, where ${r.file} is` : "Opens the release page";
+    b.hidden = false;
+  }
+  return r;
+}
+
+/* The About panel is modal, so the Activity log behind it is out of reach:
+   a check started there says its result there too. */
+function setUpdateStatus(text, level) {
+  const el = $("about-update-status");
+  el.textContent = text;
+  el.className = "update-status " + (level || "");
+  $("about-get").hidden = level !== "success";
+  $("about").classList.toggle("has-update", level === "success");
+}
 
 const PLATFORMS = { steam: "Steam", gog: "GOG", epic: "Epic", uplay: "Ubisoft", origin: "EA", other: "Other" };
 function platformName(p) { return PLATFORMS[p] || (p ? p[0].toUpperCase() + p.slice(1) : "—"); }
@@ -341,7 +479,7 @@ async function action(button, task, call, done) {
 }
 
 function renderStatus(st) {
-  if (st.version) $("version").textContent = "v" + st.version;
+  if (st.version) { $("version").textContent = "v" + st.version; $("footer-version").textContent = "v" + st.version; }
   $("session-dot").classList.toggle("on", st.signed_in);
   $("session-text").textContent = st.signed_in ? `Signed in since ${st.session_saved}` : "Not signed in";
   $("sign-in").textContent = st.signed_in ? "Check sign-in" : "Sign in";
@@ -520,6 +658,27 @@ function wire() {
   $("within").onchange = () => { S.within = Number($("within").value); renderExpiring(); };
   $("search").oninput = () => { S.query = $("search").value; renderTable(); };
   for (const chip of document.querySelectorAll(".chip")) chip.onclick = () => { S.status = chip.dataset.status; renderTable(); };
+  for (const b of document.querySelectorAll("[data-link]")) b.onclick = () => api().open_link(b.dataset.link);
+  $("footer-about").onclick = showAbout;
+  $("about-close").onclick = () => $("about").close();
+  $("about").addEventListener("close", () => {
+    if (aboutOpener && aboutOpener.isConnected) aboutOpener.focus();
+    aboutOpener = null;
+  });
+  $("about-updates").onclick = async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    setUpdateStatus("Checking…", "");
+    try {
+      const r = await checkUpdates(true);
+      setUpdateStatus(r && r.message || "", r && r.level);
+    } catch (err) {
+      setUpdateStatus("Couldn't check for updates. Try again later.", "warning");
+    } finally { b.disabled = false; b.focus(); }
+  };
+  $("auto-update").onchange = () => api().set_auto_update_check($("auto-update").checked);
+  $("update-available").onclick = () => api().open_release();
+  $("about-get").onclick = () => api().open_release();
   for (const th of document.querySelectorAll("th")) th.onclick = () => {
     if (S.sort === th.dataset.key) S.dir = -S.dir; else { S.sort = th.dataset.key; S.dir = 1; }
     renderTable();
@@ -534,6 +693,7 @@ window.addEventListener("pywebviewready", async () => {
   const r = await api().load_last();
   if (r && r.rows) setRows(r);
   idleState();
+  checkUpdates(false);  // at most once a day, quiet unless there's a newer version
 });
 </script>
 </body>
