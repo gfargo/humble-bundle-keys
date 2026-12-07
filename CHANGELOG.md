@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Desktop app: a warning when the Intel build runs on an Apple silicon Mac.** Under Rosetta the Chrome the app opens runs as Intel too: the sign-in window lags by seconds, and reading the library can time out with "Couldn't read your library". The Activity log now says so when the window opens and names the `-macos-arm64.dmg` to download instead.
+
 ### Fixed
 
 - **An expired sign-in passed the sign-in check, so the browser never opened.** The check opened the keys page in a hidden browser and looked at the address after 2 seconds, but the redesigned site sends signed-out visitors to the login page from JavaScript, sometimes later than that. The desktop app then said "Signed in.", and the export failed with "Couldn't read your library" on `auth.humblebundle.com/login`. The check now asks Humble's login service first: no active session means signed out, and the sign-in window opens. Without a confirmed second factor it also watches the page for up to 8 seconds for a late redirect. A `HUMBLE_SESSION_COOKIE` session is still checked by the page only.

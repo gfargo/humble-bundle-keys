@@ -105,6 +105,19 @@ NO_BROWSER_BODY = (
 
 BUSY = "Wait for the current task to finish, then try again."
 
+RELEASES_URL = "https://github.com/gfargo/humble-bundle-keys/releases/latest"
+
+
+def rosetta_notice(version: str) -> str:
+    """The warning for the Intel app running on an Apple silicon Mac."""
+    return (
+        "This is the Intel version of the app, and this Mac has Apple silicon. "
+        "It runs through Rosetta, and so does the Chrome it opens, which makes "
+        "the sign-in window very slow and can make reading your library time out. "
+        f"Download humble-bundle-keys-{version}-macos-arm64.dmg from {RELEASES_URL} "
+        "and use it in place of this app. Your sign-in and CSV files are kept."
+    )
+
 
 def key_split(statuses: Iterable[str]) -> str:
     """'6 revealed, 4 unrevealed, 2 expired.' for the given key_status values.
