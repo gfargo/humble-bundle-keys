@@ -107,6 +107,61 @@ BUSY = "Wait for the current task to finish, then try again."
 
 RELEASES_URL = "https://github.com/gfargo/humble-bundle-keys/releases/latest"
 
+# The About panel and the footer. Links open in the reader's own browser.
+ABOUT_PURPOSE = (
+    "Humble Bundle Keys reads your Humble Bundle library and saves every game key "
+    "to one CSV, so you can see what you own, which keys you haven't revealed yet, "
+    "and which ones are about to expire. It only reads your library, and it asks "
+    "before it reveals anything."
+)
+ABOUT_LICENSE = "Free and open source under the MIT licence."
+AUTHOR_HANDLE = "gfargo"
+SPONSOR_PITCH = "If the app saved you a key, you can sponsor its development on GitHub."
+HIRE_PITCH = "I'm also available for hire as a software engineer."
+
+# Named links the page may open. The page passes a name, never a URL.
+LINKS = {
+    "author": "https://github.com/gfargo",
+    "sponsor": "https://github.com/sponsors/gfargo",
+    "hire": "https://griffen.codes/consulting",
+    "repo": "https://github.com/gfargo/humble-bundle-keys",
+    "docs": "https://github.com/gfargo/humble-bundle-keys/wiki/Desktop-App",
+    "releases": RELEASES_URL,
+}
+ISSUES_NEW_URL = "https://github.com/gfargo/humble-bundle-keys/issues/new"
+
+
+def update_text(result: dict) -> tuple[str, str]:
+    """(level, message) for the Activity log after an update check."""
+    if result.get("error"):
+        return "warning", f"Couldn't check for updates. {result['error']}"
+    latest = result.get("latest", "")
+    if not result.get("available"):
+        return "info", f"You have the latest version, {latest}."
+    if result.get("file"):
+        how = f"Download {result['file']} from the release page."
+    elif result.get("pip"):
+        how = f"Update with: {result['pip']}"
+    else:
+        how = "Download it from the release page."
+    return "success", f"Version {latest} is available. {how}"
+
+
+def problem_report_body(version: str, system: str, machine: str, frozen: bool) -> str:
+    """The text a new GitHub issue starts with. No log contents, no paths."""
+    build = "standalone app" if frozen else "pip install"
+    return (
+        "**What happened?**\n\n\n"
+        "**What did you expect?**\n\n\n"
+        "**Steps to reproduce**\n\n1. \n\n"
+        "---\n"
+        f"- App version: {version} ({build})\n"
+        f"- System: {system} ({machine})\n\n"
+        "The app writes a debug log for each session to "
+        "`~/.humble-bundle-keys/runs/` (Help > Open Log Folder). Attaching it helps; "
+        "it holds titles and page addresses, so read it first."
+    )
+
 
 def rosetta_notice(version: str) -> str:
     """The warning for the Intel app running on an Apple silicon Mac."""

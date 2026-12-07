@@ -9,8 +9,13 @@ from __future__ import annotations
 
 import json
 import logging
+import platform
+import subprocess
+import sys
 import threading
 import time
+import urllib.parse
+import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -29,8 +34,9 @@ from humble_bundle_keys.auth import (
 )
 from humble_bundle_keys.expiry import key_status
 from humble_bundle_keys.exporter import drop_repeats, read_csv
-from humble_bundle_keys.gui import words
+from humble_bundle_keys.gui import updates, words
 from humble_bundle_keys.gui.machine import under_rosetta
+from humble_bundle_keys.gui.menus import app_menus
 from humble_bundle_keys.gui.page import month_slug, page_html
 from humble_bundle_keys.gui.rows import choice_slug, row_json
 from humble_bundle_keys.models import GameKey
@@ -65,6 +71,7 @@ class Api:
         self._rows: list[GameKey] = []
         self._csv_path: Path | None = None
         self._busy = threading.Lock()
+        self._last_update: dict[str, Any] | None = None
         self.log_file: Path | None = None
         self._settings = self._load_settings()
         last = self._settings.get("last_csv")
@@ -168,6 +175,98 @@ class Api:
             log.debug("Running under Rosetta (Intel build on Apple silicon).")
             notices.append(words.rosetta_notice(__version__))
         return notices
+
+    # -- about, links, updates ---------------------------------------------
+
+    def about(self) -> dict[str, Any]:
+        """What the About panel shows."""
+        return {
+            "version": __version__,
+            "purpose": words.ABOUT_PURPOSE,
+            "license": words.ABOUT_LICENSE,
+            "author": words.AUTHOR_HANDLE,
+            "sponsor_pitch": words.SPONSOR_PITCH,
+            "hire_pitch": words.HIRE_PITCH,
+            "auto_update_check": self._auto_update_check(),
+        }
+
+    def open_link(self, name: str) -> dict[str, Any]:
+        """Open one of the app's named links (words.LINKS) in the reader's browser."""
+        url = words.LINKS.get(name)
+        if url is None:
+            return {"ok": False, "error": f"Unknown link: {name}"}
+        webbrowser.open(url)
+        return {"ok": True}
+
+    def open_release(self) -> dict[str, Any]:
+        """Open the release page from the last update check (always on this repo)."""
+        url = (self._last_update or {}).get("url") or words.RELEASES_URL
+        if not url.startswith(updates.REPO_URL + "/"):
+            url = words.RELEASES_URL
+        webbrowser.open(url)
+        return {"ok": True}
+
+    def check_updates(self, manual: bool = True) -> dict[str, Any]:
+        """Ask GitHub for the latest release.
+
+        On launch (manual=False) this runs at most once a day and only if the
+        reader hasn't turned it off; it stays quiet unless there's a newer
+        version. From the menu or the About panel it always runs and reports.
+        """
+        if not manual:
+            if not self._auto_update_check():
+                return {"ok": True, "skipped": True}
+            last = float(self._settings.get("update_checked_at") or 0)
+            if time.time() - last < updates.CHECK_EVERY_SECONDS:
+                return {"ok": True, "skipped": True}
+        result = updates.check(
+            __version__, frozen=_frozen(), apple_silicon=under_rosetta()
+        )
+        if not result.get("error"):
+            self._settings["update_checked_at"] = time.time()
+            self._save_settings()
+        self._last_update = result
+        level, text = words.update_text(result)
+        log.debug("Update check: %s", result)
+        if manual or result.get("available"):
+            self._js(
+                f"window.hbk && window.hbk.log({json.dumps(text)}, {json.dumps(level)})"
+            )
+        return {"ok": True, **result}
+
+    def set_auto_update_check(self, on: bool) -> dict[str, Any]:
+        self._settings["auto_update_check"] = bool(on)
+        self._save_settings()
+        return {"ok": True, "auto_update_check": bool(on)}
+
+    def report_problem(self) -> dict[str, Any]:
+        """Open a new GitHub issue with the version and system filled in."""
+        body = words.problem_report_body(
+            __version__, platform.platform(terse=True), platform.machine(), _frozen()
+        )
+        query = urllib.parse.urlencode({"body": body})
+        webbrowser.open(f"{words.ISSUES_NEW_URL}?{query}")
+        return {"ok": True}
+
+    def open_log_folder(self) -> dict[str, Any]:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        _reveal(LOG_DIR)
+        return {"ok": True}
+
+    def _page_command(self, name: str) -> None:
+        """Run a menu command in the page (see hbk.command in index.html).
+
+        Menu clicks arrive on the UI thread, and evaluate_js waits on that
+        thread on macOS, so hand the call to a worker.
+        """
+        threading.Thread(
+            target=self._js,
+            args=(f"window.hbk && window.hbk.command({json.dumps(name)})",),
+            daemon=True,
+        ).start()
+
+    def _auto_update_check(self) -> bool:
+        return bool(self._settings.get("auto_update_check", True))
 
     def load_last(self) -> dict[str, Any]:
         """Show the last CSV this app wrote, if it is still there."""
@@ -345,6 +444,21 @@ def _short_date(when: datetime) -> str:
     return f"{when:%b} {when.day}, {when.year}"
 
 
+def _frozen() -> bool:
+    """True in the standalone app (PyInstaller), False in a pip install."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def _reveal(folder: Path) -> None:
+    """Show a folder in Finder, Explorer or the Linux file manager."""
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", str(folder)])
+    elif sys.platform == "win32":
+        subprocess.Popen(["explorer", str(folder)])
+    else:
+        subprocess.Popen(["xdg-open", str(folder)])
+
+
 def _setup_logging(api: Api) -> Path | None:
     root = logging.getLogger()
     root.setLevel(logging.DEBUG)
@@ -382,5 +496,5 @@ def run(debug: bool = False) -> int:
     api._window = window
     if log_file:
         log.debug("GUI run log: %s", log_file)
-    webview.start(debug=debug)
+    webview.start(debug=debug, menu=app_menus(api._page_command))
     return 0
