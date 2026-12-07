@@ -5,6 +5,12 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **An expired sign-in passed the sign-in check, so the browser never opened.** The check opened the keys page in a hidden browser and looked at the address after 2 seconds, but the redesigned site sends signed-out visitors to the login page from JavaScript, sometimes later than that. The desktop app then said "Signed in.", and the export failed with "Couldn't read your library" on `auth.humblebundle.com/login`. The check now asks Humble's login service first: no active session means signed out, and the sign-in window opens. Without a confirmed second factor it also watches the page for up to 8 seconds for a late redirect. A `HUMBLE_SESSION_COOKIE` session is still checked by the page only.
+
 ## [0.8.4] — 2026-12-06
 
 ### Changed

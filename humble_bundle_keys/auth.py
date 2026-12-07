@@ -17,8 +17,9 @@ get an authenticated browser context:
    cookie). Useful for CI / power users who already have a session cookie
    they want to inject. Takes precedence over storage state.
 
-In both cases, before we hand the context off to the scraper, we navigate
-to /home/keys and confirm we're not redirected to the login page.
+In both cases, before we hand the context off to the scraper, we check the
+session with Humble's login service (saved state only), then navigate to
+/home/keys and confirm we're not redirected to the login page.
 """
 
 from __future__ import annotations
@@ -62,6 +63,11 @@ DEFAULT_STATE_PATH = DEFAULT_STATE_DIR / "storage_state.json"
 # Heuristic: if we land on /home/keys and the URL still contains "keys",
 # we're authenticated. If we got redirected to /login, we're not.
 AUTH_CHECK_TIMEOUT_MS = 15_000
+# After the keys page loads, how long to watch for a redirect to the login
+# page: briefly when the login service confirmed a second factor, longer
+# otherwise (the redirect is client-side and can take several seconds).
+AUTH_SETTLE_MS = 2_000
+AUTH_REDIRECT_WAIT_MS = 8_000
 LOGIN_WAIT_TIMEOUT_MS = 5 * 60 * 1000  # 5 minutes for the user to finish logging in
 # A password-only session isn't proof the login is over: Humble shows the
 # library first and asks for the 2FA code a few seconds later. So without a
@@ -199,24 +205,43 @@ def _build_context_from_cookie(browser: Browser, cookie_value: str) -> BrowserCo
     return context
 
 
-def _is_authenticated(page: Page) -> bool:
-    """Navigate to the keys page and decide whether we're logged in.
+def _on_login_page(url: str) -> bool:
+    return "auth.humblebundle.com" in url or "/login" in url
 
-    Humble redirects unauthenticated users to /login?goto=... — we treat any
-    final URL that doesn't contain ``/home/keys`` as 'not authenticated'.
+
+def _is_authenticated(page: Page, *, ask_login_service: bool = True) -> bool:
+    """Decide whether the page's context is signed in to Humble.
+
+    First asks Humble's login service (unless ask_login_service is False, for
+    a bare session cookie it wouldn't know): no active session means signed
+    out, whatever the page shows. Then opens the keys page and checks it isn't
+    sent to the login page.
+
+    The page check alone isn't enough: since the November 2026 redesign the
+    library sends a signed-out reader to auth.humblebundle.com from JavaScript,
+    after the page has loaded and sometimes after several seconds. A check
+    that looked too early passed an expired session.
     """
+    level = _session_level(page.context) if ask_login_service else UNKNOWN_LEVEL
+    if level is None:
+        log.debug("Login service reports no active session.")
+        return False
     try:
         page.goto(KEYS_URL, wait_until="domcontentloaded", timeout=AUTH_CHECK_TIMEOUT_MS)
     except PlaywrightTimeoutError:
         return False
     # The 2026 Next.js site redirects /home/keys to /home/library; a signed-out
-    # reader ends up on auth.humblebundle.com instead.
+    # reader ends up on auth.humblebundle.com instead. A second factor confirmed
+    # by the login service needs only a short look; otherwise give a late
+    # redirect time to happen.
+    confirmed = level.startswith("aal") and level != "aal1"
+    wait_ms = AUTH_SETTLE_MS if confirmed else AUTH_REDIRECT_WAIT_MS
     try:
-        page.wait_for_timeout(2_000)
-    except Exception:
+        page.wait_for_url(_on_login_page, timeout=wait_ms)
+    except Exception:  # timed out: no redirect, or the page went away
         pass
     final_url = page.url or ""
-    if "auth.humblebundle.com" in final_url or "/login" in final_url:
+    if _on_login_page(final_url):
         return False
     return "/home/library" in final_url or "/home/keys" in final_url
 
@@ -372,7 +397,7 @@ def get_authenticated_context(
         browser = launch_browser(playwright, headless=options.headless)
         context = _build_context_from_cookie(browser, cookie)
         page = context.new_page()
-        if _is_authenticated(page):
+        if _is_authenticated(page, ask_login_service=False):
             page.close()
             return browser, context
         page.close()
