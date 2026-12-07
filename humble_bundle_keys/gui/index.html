@@ -529,6 +529,7 @@ function wire() {
 window.addEventListener("pywebviewready", async () => {
   wire();
   renderStatus(await api().status());
+  for (const notice of (await api().startup_notices()) || []) hbk.log(notice, "warning");
   render();
   const r = await api().load_last();
   if (r && r.rows) setRows(r);

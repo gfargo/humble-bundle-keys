@@ -113,3 +113,32 @@ def test_page_inlines_every_font():
 )
 def test_key_split_matches_the_status_chips(statuses, expected):
     assert words.key_split(statuses) == expected
+
+
+def test_rosetta_notice_names_the_arm64_download():
+    text = words.rosetta_notice("0.8.5")
+    assert "humble-bundle-keys-0.8.5-macos-arm64.dmg" in text
+    assert words.RELEASES_URL in text
+    assert "Rosetta" in text
+
+
+def test_under_rosetta_is_false_off_macos(monkeypatch):
+    from humble_bundle_keys.gui import machine
+
+    monkeypatch.setattr(machine.sys, "platform", "linux")
+    assert machine.under_rosetta() is False
+
+
+def test_under_rosetta_matches_sysctl():
+    import subprocess
+    import sys
+
+    from humble_bundle_keys.gui import machine
+
+    if sys.platform != "darwin":
+        assert machine.under_rosetta() is False
+        return
+    out = subprocess.run(
+        ["sysctl", "-n", "sysctl.proc_translated"], capture_output=True, text=True
+    ).stdout.strip()
+    assert machine.under_rosetta() is (out == "1")

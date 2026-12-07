@@ -30,6 +30,7 @@ from humble_bundle_keys.auth import (
 from humble_bundle_keys.expiry import key_status
 from humble_bundle_keys.exporter import drop_repeats, read_csv
 from humble_bundle_keys.gui import words
+from humble_bundle_keys.gui.machine import under_rosetta
 from humble_bundle_keys.gui.page import month_slug, page_html
 from humble_bundle_keys.gui.rows import choice_slug, row_json
 from humble_bundle_keys.models import GameKey
@@ -159,6 +160,14 @@ class Api:
             "csv_path": str(self._csv_path) if self._csv_path else "",
         }
         return out
+
+    def startup_notices(self) -> list[str]:
+        """Warnings to show once in the Activity log when the window opens."""
+        notices = []
+        if under_rosetta():
+            log.debug("Running under Rosetta (Intel build on Apple silicon).")
+            notices.append(words.rosetta_notice(__version__))
+        return notices
 
     def load_last(self) -> dict[str, Any]:
         """Show the last CSV this app wrote, if it is still there."""
