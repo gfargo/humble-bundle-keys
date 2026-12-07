@@ -89,3 +89,77 @@ def test_session_level(response, level):
 
 def test_session_level_when_the_request_fails():
     assert _session_level(_Context(error=RuntimeError("offline"))) == UNKNOWN_LEVEL
+
+
+class _Page:
+    """A page whose URL after loading the keys page, and after any late
+    client-side redirect, is fixed up front."""
+
+    def __init__(self, context, landed, redirects_to=None):
+        self.context = context
+        self.url = "about:blank"
+        self._landed = landed
+        self._redirects_to = redirects_to
+        self.visited = []
+        self.waits = []
+
+    def goto(self, url, **kwargs):
+        self.visited.append(url)
+        self.url = self._landed
+
+    def wait_for_url(self, predicate, timeout):
+        self.waits.append(timeout)
+        if self._redirects_to:
+            self.url = self._redirects_to
+        if not predicate(self.url):
+            raise auth.PlaywrightTimeoutError("no redirect")
+
+
+LIBRARY = "https://www.humblebundle.com/home/library"
+LOGIN_PAGE = "https://auth.humblebundle.com/login?flow=abc"
+
+
+def _whoami(level):
+    if level is None:
+        return _Response(401, {"error": {"code": 401}})
+    return _Response(200, {"active": True, "authenticator_assurance_level": level})
+
+
+def test_expired_session_is_signed_out_without_opening_the_library():
+    # The saved session the login service no longer knows: signed out, even
+    # though the library would show for a moment before redirecting.
+    page = _Page(_Context(_whoami(None)), landed=LIBRARY)
+    assert auth._is_authenticated(page) is False
+    assert page.visited == []
+
+
+def test_second_factor_session_on_the_library_is_signed_in():
+    page = _Page(_Context(_whoami("aal2")), landed=LIBRARY)
+    assert auth._is_authenticated(page) is True
+    assert page.waits == [auth.AUTH_SETTLE_MS]
+
+
+@pytest.mark.parametrize("level", ["aal1", UNKNOWN_LEVEL])
+def test_unconfirmed_session_waits_for_a_late_redirect(level):
+    page = _Page(_Context(_whoami(level)), landed=LIBRARY, redirects_to=LOGIN_PAGE)
+    assert auth._is_authenticated(page) is False
+    assert page.waits == [auth.AUTH_REDIRECT_WAIT_MS]
+
+
+def test_unconfirmed_session_that_stays_on_the_library_is_signed_in():
+    page = _Page(_Context(_whoami("aal1")), landed=LIBRARY)
+    assert auth._is_authenticated(page) is True
+
+
+def test_login_service_unreachable_falls_back_to_the_page():
+    page = _Page(_Context(error=RuntimeError("offline")), landed=LIBRARY, redirects_to=LOGIN_PAGE)
+    assert auth._is_authenticated(page) is False
+
+
+def test_session_cookie_from_env_skips_the_login_service():
+    # HUMBLE_SESSION_COOKIE sets only the old _simpleauth_sess cookie, which
+    # the login service doesn't know, so only the page decides.
+    context = _Context(_whoami(None))
+    page = _Page(context, landed=LIBRARY)
+    assert auth._is_authenticated(page, ask_login_service=False) is True
+    assert context.calls == []
