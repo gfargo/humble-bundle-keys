@@ -116,8 +116,16 @@ ABOUT_PURPOSE = (
 )
 ABOUT_LICENSE = "Free and open source under the MIT License."
 AUTHOR_HANDLE = "gfargo"
-SPONSOR_PITCH = "If the app saved you a key, you can help pay for its upkeep."
-HIRE_PITCH = "I made this app, and I'm available for software engineering work."
+SPONSOR_PITCH = (
+    "If the app saved you a key or some time, I'd really appreciate the help. "
+    "Humble changes its pages every so often, and sponsors cover the hours it "
+    "takes to keep up."
+)
+HIRE_PITCH = (
+    "I'm @gfargo. I love building open source tools like this one, and I help "
+    "businesses of every size with their software projects. If you have one in "
+    "mind, I'd love to hear about it."
+)
 
 # Named links the page may open. The page passes a name, never a URL.
 LINKS = {

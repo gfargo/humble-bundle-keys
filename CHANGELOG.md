@@ -11,8 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Desktop app: an About panel.** It says what the app does, which version is running and who made it (@gfargo), with links to sponsor the app on GitHub Sponsors and to hire me. Open it from the footer or from Help > About Humble Bundle Keys.
 - **Desktop app: a check for updates.** On launch, at most once a day, the app asks GitHub whether a newer release is out. When one is, the footer shows "Get version X" and the Activity log names the file for this computer (the arm64 package for an Intel build running under Rosetta). Check for Updates (in the app menu on macOS, in Help elsewhere) checks at any time. Nothing downloads or installs by itself; a setting in About turns the launch check off.
-- **Desktop app: menus.** File has Open a CSV and Export My Keys; Help has the docs, Report a Problem (a new GitHub issue with the app version and system filled in), Open Log Folder, Sponsor, Hire Me and About. The Edit menu keeps copy and paste.
-- **Desktop app: a footer** with the version, "by @gfargo", Sponsor, Hire me and About.
+- **Desktop app: menus.** File has Open a CSV and Export My Keys; Help has the docs, Report a Problem (a new GitHub issue with the app version and system filled in), Open Log Folder, Sponsor, Work with Me and About. The Edit menu keeps copy and paste.
+- **Desktop app: a footer** with the version, "by @gfargo", Sponsor, Work with me and About.
 - A Sponsor button on the GitHub repository (`.github/FUNDING.yml`).
 
 ## [0.8.5] — 2026-12-07

@@ -26,7 +26,7 @@ MENUS: list[tuple[str, list[tuple[str, str] | None]]] = [
             ("Open Log Folder", "logs"),
             None,
             ("Sponsor on GitHub…", "sponsor"),
-            ("Hire Me…", "hire"),
+            ("Work with Me…", "hire"),
             None,
             ("About Humble Bundle Keys", "about"),
         ],
