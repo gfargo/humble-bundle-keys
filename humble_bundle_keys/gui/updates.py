@@ -85,11 +85,18 @@ def check(
     try:
         release = fetch(f"humble-bundle-keys/{current}")
     except Exception as e:  # offline, rate limited, GitHub down
-        return {"available": False, "error": f"Couldn't reach GitHub ({type(e).__name__})."}
+        return {
+            "available": False,
+            "error": "GitHub didn't answer. Check your internet connection and try again.",
+            "detail": f"{type(e).__name__}: {e}",
+        }
     tag = str(release.get("tag_name") or "")
     latest = ".".join(map(str, parse_version(tag)))
     if not latest:
-        return {"available": False, "error": "GitHub didn't say which version is the latest."}
+        return {
+            "available": False,
+            "error": "GitHub's answer didn't name a version. Try again later.",
+        }
     url = str(release.get("html_url") or RELEASES_URL)
     if not url.startswith(REPO_URL + "/"):
         url = RELEASES_URL

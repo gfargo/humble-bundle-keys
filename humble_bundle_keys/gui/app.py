@@ -232,7 +232,7 @@ class Api:
             self._js(
                 f"window.hbk && window.hbk.log({json.dumps(text)}, {json.dumps(level)})"
             )
-        return {"ok": True, **result}
+        return {"ok": True, **result, "level": level, "message": text}
 
     def set_auto_update_check(self, on: bool) -> dict[str, Any]:
         self._settings["auto_update_check"] = bool(on)

@@ -114,10 +114,10 @@ ABOUT_PURPOSE = (
     "and which ones are about to expire. It only reads your library, and it asks "
     "before it reveals anything."
 )
-ABOUT_LICENSE = "Free and open source under the MIT licence."
+ABOUT_LICENSE = "Free and open source under the MIT License."
 AUTHOR_HANDLE = "gfargo"
-SPONSOR_PITCH = "If the app saved you a key, you can sponsor its development on GitHub."
-HIRE_PITCH = "I'm also available for hire as a software engineer."
+SPONSOR_PITCH = "If the app saved you a key, you can help pay for its upkeep."
+HIRE_PITCH = "I made this app, and I'm available for software engineering work."
 
 # Named links the page may open. The page passes a name, never a URL.
 LINKS = {
@@ -137,7 +137,7 @@ def update_text(result: dict) -> tuple[str, str]:
         return "warning", f"Couldn't check for updates. {result['error']}"
     latest = result.get("latest", "")
     if not result.get("available"):
-        return "info", f"You have the latest version, {latest}."
+        return "info", f"You're up to date: {latest} is the latest version."
     if result.get("file"):
         how = f"Download {result['file']} from the release page."
     elif result.get("pip"):
@@ -158,8 +158,9 @@ def problem_report_body(version: str, system: str, machine: str, frozen: bool) -
         f"- App version: {version} ({build})\n"
         f"- System: {system} ({machine})\n\n"
         "The app writes a debug log for each session to "
-        "`~/.humble-bundle-keys/runs/` (Help > Open Log Folder). Attaching it helps; "
-        "it holds titles and page addresses, so read it first."
+        "`~/.humble-bundle-keys/runs/` (Help > Open Log Folder). Attaching it helps. "
+        "It lists your game titles and the Humble pages the app opened, so read it "
+        "before you attach it."
     )
 
 

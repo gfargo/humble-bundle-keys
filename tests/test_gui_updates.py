@@ -99,6 +99,8 @@ def test_check_when_github_is_unreachable():
 
     r = updates.check("0.8.5", frozen=True, fetch=fetch)
     assert r["available"] is False and "GitHub" in r["error"]
+    # The reader sees plain words; the exception goes to the log.
+    assert "OSError" not in r["error"] and "OSError" in r["detail"]
 
 
 @pytest.mark.parametrize(
@@ -106,8 +108,8 @@ def test_check_when_github_is_unreachable():
     [
         ({"available": True, "latest": "0.8.6", "file": "f.dmg"}, "success", "Download f.dmg"),
         ({"available": True, "latest": "0.8.6", "pip": "pip x"}, "success", "pip x"),
-        ({"available": False, "latest": "0.8.5"}, "info", "latest version, 0.8.5"),
-        ({"available": False, "error": "Couldn't reach GitHub."}, "warning", "Couldn't check"),
+        ({"available": False, "latest": "0.8.5"}, "info", "up to date: 0.8.5"),
+        ({"available": False, "error": "GitHub didn't answer."}, "warning", "Couldn't check"),
     ],
 )
 def test_update_text(result, level, text):
