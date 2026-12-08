@@ -617,26 +617,53 @@ def reveal_item(page: Page, url: str) -> bool:
     page.goto(url, wait_until="domcontentloaded", timeout=60_000)
     page.wait_for_timeout(2_000)
 
-    # Buttons only: links on the page lead to store pages and redeem guides.
-    candidates = page.query_selector_all("button, [role=button]")
-    for element in candidates:
-        try:
-            text = re.sub(r"\s+", " ", (element.inner_text() or "")).strip()
-        except Exception:
-            continue
-        if not text or not REVEAL_LABEL.search(text):
-            continue
-        try:
-            element.scroll_into_view_if_needed()
-            element.click(timeout=8_000)
-        except Exception as exc:
-            log.warning("Reveal click failed for %s: %s", url, str(exc)[:120])
-            continue
-        page.wait_for_timeout(4_000)
-        state = read_item_state(page, url)
-        return bool(state and state.key)
+    # The page renders its buttons after it loads, sometimes slowly: look
+    # again for up to 10 seconds before giving up.
+    seen: list[str] = []
+    for _ in range(5):
+        # Buttons only: links on the page lead to store pages and redeem guides.
+        seen = []
+        for element in page.query_selector_all("button, [role=button]"):
+            try:
+                text = re.sub(r"\s+", " ", (element.inner_text() or "")).strip()
+            except Exception:
+                continue
+            if text:
+                seen.append(text[:40])
+            if not text or not REVEAL_LABEL.search(text):
+                continue
+            try:
+                element.scroll_into_view_if_needed()
+                element.click(timeout=8_000)
+            except Exception as exc:
+                log.warning("Reveal click failed for %s: %s", url, str(exc)[:120])
+                continue
+            page.wait_for_timeout(4_000)
+            state = read_item_state(page, url)
+            return bool(state and state.key)
+        page.wait_for_timeout(2_000)
     log.warning("No reveal button found on %s", url)
+    log.warning("%s", page_summary(page, seen))
     return False
+
+
+def page_summary(page: Page, buttons: list[str]) -> str:
+    """What a page showed instead of a reveal button, for the log."""
+    try:
+        heading = page.inner_text("h1", timeout=1_000).strip()[:80]
+    except Exception:
+        heading = ""
+    try:
+        body = page.inner_text("body", timeout=1_000)
+    except Exception:
+        body = ""
+    if "cannot be found" in body or "can't be found" in body:
+        return (
+            "Humble showed 'page not found' for that entry. Check that you're "
+            "signed in, then export your keys again: Humble may have moved it."
+        )
+    shown = f"heading '{heading}'" if heading else "no heading"
+    return f"The page showed {shown} and these buttons: {', '.join(buttons[:12]) or 'none'}."
 
 
 def is_content_url(url: str) -> bool:

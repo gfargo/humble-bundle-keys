@@ -167,3 +167,35 @@ def test_app_rejects_a_row_it_does_not_have(api):
     api._rows = []
     assert api.reveal_key_prompt(URL)["ok"] is False
     assert api.reveal_key(URL, confirmed=True)["ok"] is False
+
+
+def test_title_opens_only_a_loaded_rows_humble_page(api, monkeypatch):
+    from humble_bundle_keys.gui import app
+
+    opened: list[str] = []
+    monkeypatch.setattr(app.webbrowser, "open", opened.append)
+    old = _row(url="https://www.humblebundle.com/downloads?key=xyz")
+    elsewhere = _row(url="https://example.com/phish")
+    api._rows = [_row(), old, elsewhere]
+
+    assert api.open_humble(URL)["ok"]
+    assert api.open_humble(old.humble_url)["ok"]  # an order page is still Humble's
+    assert api.open_humble("https://www.humblebundle.com/home/library")["ok"] is False
+    assert api.open_humble(elsewhere.humble_url)["ok"] is False
+    assert opened == [URL, old.humble_url]
+
+
+class TextPage:
+    def __init__(self, h1: str, body: str) -> None:
+        self.texts = {"h1": h1, "body": body}
+
+    def inner_text(self, selector: str, timeout: int = 0) -> str:
+        return self.texts[selector]
+
+
+def test_a_missing_button_says_what_the_page_showed():
+    gone = TextPage("Oops", "The page you requested cannot be found")
+    assert "page not found" in nextjs_choice.page_summary(gone, [])
+    other = TextPage("Little Nightmares", "Redeem on Steam")
+    summary = nextjs_choice.page_summary(other, ["Redeem", "Copy"])
+    assert "Little Nightmares" in summary and "Redeem, Copy" in summary
