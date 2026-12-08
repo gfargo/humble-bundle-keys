@@ -167,3 +167,19 @@ def test_app_rejects_a_row_it_does_not_have(api):
     api._rows = []
     assert api.reveal_key_prompt(URL)["ok"] is False
     assert api.reveal_key(URL, confirmed=True)["ok"] is False
+
+
+def test_title_opens_only_a_loaded_rows_humble_page(api, monkeypatch):
+    from humble_bundle_keys.gui import app
+
+    opened: list[str] = []
+    monkeypatch.setattr(app.webbrowser, "open", opened.append)
+    old = _row(url="https://www.humblebundle.com/downloads?key=xyz")
+    elsewhere = _row(url="https://example.com/phish")
+    api._rows = [_row(), old, elsewhere]
+
+    assert api.open_humble(URL)["ok"]
+    assert api.open_humble(old.humble_url)["ok"]  # an order page is still Humble's
+    assert api.open_humble("https://www.humblebundle.com/home/library")["ok"] is False
+    assert api.open_humble(elsewhere.humble_url)["ok"] is False
+    assert opened == [URL, old.humble_url]

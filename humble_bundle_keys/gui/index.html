@@ -121,6 +121,10 @@
   th[aria-sort=ascending]::after { content: " ↑"; }
   th[aria-sort=descending]::after { content: " ↓"; }
   td.title { font-weight: 500; }
+  button.humble { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+  button.humble:hover, button.humble:focus-visible { color: var(--accent); text-decoration: underline; }
+  button.humble .ext { font-size: 0.85em; color: var(--muted); margin-left: 4px; text-decoration: none; display: inline-block; }
+  button.humble:hover .ext, button.humble:focus-visible .ext { color: var(--accent); }
   td.platform { white-space: nowrap; }
   td.bundle { color: var(--muted); }
   td.deadline { white-space: nowrap; color: var(--muted); }
@@ -536,13 +540,14 @@ function renderExpiring() {
   list.innerHTML = soon.map((r) => `
     <li>
       <span class="days">${r.days_left === 0 ? "Today" : plural(r.days_left, "day")}</span>
-      <span><div>${esc(r.title)}</div><div class="sub">${esc(r.bundle)} · reveal by ${esc(r.deadline)}</div></span>
+      <span><div>${titleLink(r)}</div><div class="sub">${esc(r.bundle)} · reveal by ${esc(r.deadline)}</div></span>
       <span class="acts">${r.revealable ? `<button class="link reveal-key" data-url="${esc(r.url)}" aria-label="Reveal the key for ${esc(r.title)}">Reveal key…</button>` : ""}${r.month ? `<button class="link reveal-month" data-month="${esc(r.month)}">Reveal month…</button>` : ""}</span>
     </li>`).join("");
   for (const b of list.querySelectorAll(".reveal-key")) {
     b.disabled = S.busy;
     b.onclick = () => revealKey(b.dataset.url, b);
   }
+  for (const b of list.querySelectorAll("button.humble")) b.onclick = () => openHumble(b.dataset.url);
   for (const b of list.querySelectorAll(".reveal-month")) {
     b.disabled = S.busy;
     b.onclick = () => reveal(b.dataset.month, b);
@@ -619,7 +624,7 @@ function renderTable() {
   if (!S.rows.length) renderEmpty();
   $("rows").innerHTML = rows.length ? rows.map((r) => `
     <tr>
-      <td class="title">${esc(r.title)}</td>
+      <td class="title">${titleLink(r)}</td>
       <td class="platform">${esc(platformName(r.platform))}</td>
       <td class="bundle">${esc(r.bundle)}</td>
       <td><span class="pill ${r.status}">${STATUS_LABEL[r.status] || esc(r.status)}</span>${r.revealable
@@ -665,6 +670,17 @@ async function reveal(slug, button) {
 }
 
 /* One key: ask, then reveal it in a browser window and save it to the CSV. */
+// A game's title opens its page on humblebundle.com in the reader's browser.
+function titleLink(r) {
+  if (!r.url) return esc(r.title);
+  return `<button class="humble" data-url="${esc(r.url)}" title="Open on humblebundle.com" aria-label="${esc(r.title)}, open on humblebundle.com">${esc(r.title)}<span class="ext" aria-hidden="true">↗</span></button>`;
+}
+
+async function openHumble(url) {
+  const r = await api().open_humble(url);
+  if (r && !r.ok) window.hbk.log(r.error, "warning");
+}
+
 async function revealKey(url, button) {
   if (S.busy) return;
   const prompt = await api().reveal_key_prompt(url);
@@ -701,6 +717,8 @@ function wire() {
   $("rows").onclick = (e) => {
     const b = e.target.closest(".reveal-key");
     if (b) revealKey(b.dataset.url, b);
+    const h = e.target.closest("button.humble");
+    if (h) openHumble(h.dataset.url);
   };
   $("month").onchange = () => { $("month-other").hidden = $("month").value !== "__other"; };
   $("within").onchange = () => { S.within = Number($("within").value); renderExpiring(); };

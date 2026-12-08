@@ -46,6 +46,9 @@ log = logging.getLogger(__name__)
 LOG_DIR = DEFAULT_STATE_DIR / "runs"
 LOG_RETENTION = 20
 SETTINGS_PATH = DEFAULT_STATE_DIR / "gui.json"
+# Rows link to pages on Humble's own site; the title opens nothing else.
+HUMBLE_ORIGIN = "https://www.humblebundle.com/"
+GONE = "That key isn't in the table any more. Open your CSV again."
 
 
 class _ToWindow(logging.Handler):
@@ -195,6 +198,19 @@ class Api:
         url = words.LINKS.get(name)
         if url is None:
             return {"ok": False, "error": f"Unknown link: {name}"}
+        webbrowser.open(url)
+        return {"ok": True}
+
+    def open_humble(self, url: str) -> dict[str, Any]:
+        """Open a loaded row's page on humblebundle.com in the reader's browser.
+
+        Only a URL that one of the table's rows carries, and only on Humble's
+        own site, so the page can't send the browser anywhere else.
+        """
+        if not any(r.humble_url == url for r in self._rows):
+            return {"ok": False, "error": GONE}
+        if not url.startswith(HUMBLE_ORIGIN):
+            return {"ok": False, "error": "That key has no page on humblebundle.com."}
         webbrowser.open(url)
         return {"ok": True}
 
@@ -440,7 +456,7 @@ class Api:
         now = datetime.now(timezone.utc)
         row = next((r for r in self._rows if r.humble_url == url), None)
         if row is None:
-            return "That key isn't in the table any more. Open your CSV again."
+            return GONE
         if not row_json(row, now)["revealable"]:
             return f"{row.game_title} can't be revealed from here."
         return row
