@@ -28,8 +28,9 @@ release. `release.yml` creates the release after the PyPI upload; the
 - `humble-bundle-keys.spec`: one-folder build. On Linux it drops Qt modules
   nothing links (QML, Quick3D, Multimedia...) and all but the en-US Chromium
   locale, about 130 MB.
-- `icons/`: app icon (`icon.png` 1024 px master, `.icns`, `.ico`, 512 px PNG).
-  The same key glyph as the website's favicon.
+- `icons/`: app icon. `icon.svg` is the source; `build.sh` turns it into
+  `icon.png` (1024 px), `icon-512.png`, `icon.icns` and `icon.ico`. It needs
+  `rsvg-convert` (`brew install librsvg`) and macOS `iconutil`.
 - `linux/`: `.desktop` entry, `AppRun` for the AppImage, `nfpm.yaml` for the
   `.deb`/`.rpm` (installs to `/opt/humble-bundle-keys`, command
   `humble-bundle-keys-desktop`, so it doesn't clash with the pip CLI).
