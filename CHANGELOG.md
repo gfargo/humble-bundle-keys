@@ -5,6 +5,12 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1] — 2026-12-07
+
+### Changed
+
+- **Desktop app: a new icon.** The thin outline key is now a thick, rounded key on the app's blue, which stays readable in the Dock, the taskbar and a 16 px file list. The icon files are built from one drawing, `packaging/icons/icon.svg`, with `packaging/icons/build.sh`.
+
 ## [0.9.0] — 2026-12-07
 
 ### Added
