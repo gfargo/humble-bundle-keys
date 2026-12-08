@@ -5,6 +5,12 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.2] — 2026-12-08
+
+### Changed
+
+- **Desktop app: the icon in the window.** The header and the About panel showed a blue square with a K in it. They now show the app icon, the same bold key as in the Dock and the taskbar.
+
 ## [0.9.1] — 2026-12-07
 
 ### Changed
