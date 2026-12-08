@@ -183,3 +183,19 @@ def test_title_opens_only_a_loaded_rows_humble_page(api, monkeypatch):
     assert api.open_humble("https://www.humblebundle.com/home/library")["ok"] is False
     assert api.open_humble(elsewhere.humble_url)["ok"] is False
     assert opened == [URL, old.humble_url]
+
+
+class TextPage:
+    def __init__(self, h1: str, body: str) -> None:
+        self.texts = {"h1": h1, "body": body}
+
+    def inner_text(self, selector: str, timeout: int = 0) -> str:
+        return self.texts[selector]
+
+
+def test_a_missing_button_says_what_the_page_showed():
+    gone = TextPage("Oops", "The page you requested cannot be found")
+    assert "page not found" in nextjs_choice.page_summary(gone, [])
+    other = TextPage("Little Nightmares", "Redeem on Steam")
+    summary = nextjs_choice.page_summary(other, ["Redeem", "Copy"])
+    assert "Little Nightmares" in summary and "Redeem, Copy" in summary
