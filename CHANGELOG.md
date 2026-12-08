@@ -5,6 +5,12 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.2] — 2026-12-08
+
+### Added
+
+- Desktop app: when Humble lists the same game more than once in one bundle, the table and Expiring soon label each one "copy 1 of 2", "copy 2 of 2". Each copy is its own entry with its own key, so none is hidden.
+
 ## [0.10.1] — 2026-12-08
 
 ### Added
