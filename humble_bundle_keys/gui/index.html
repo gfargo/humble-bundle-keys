@@ -42,10 +42,8 @@
     display: flex; align-items: center; gap: 14px; padding: 14px 24px;
     border-bottom: 1px solid var(--line);
   }
-  .mark {
-    width: 26px; height: 26px; border-radius: 6px; background: var(--accent); color: #fff;
-    display: grid; place-items: center; font: 700 17px/1 var(--display);
-  }
+  /* The app icon (packaging/icons/icon.svg), drawn from the #app-mark symbol. */
+  .mark { width: 26px; height: 26px; flex: none; display: block; }
   h1 { font: 700 22px/1 var(--display); margin: 0; letter-spacing: -0.01em; }
   .version { color: var(--muted); font-size: 13px; }
   .spacer { flex: 1; }
@@ -177,7 +175,7 @@
      One filled button (Sponsor); groups are separated by space and one tone step, not rules. */
   #about { max-width: 520px; padding: 28px; }
   #about .about-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
-  #about .about-head .mark { width: 48px; height: 48px; border-radius: 10px; font-size: 30px; }
+  #about .about-head .mark { width: 48px; height: 48px; }
   #about .about-head h3 { margin: 0 0 2px; font-size: 28px; }
   #about .about-head .sub { font-size: 14px; }
   #about .about-head button.link { font-size: 14px; }
@@ -203,8 +201,30 @@
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <!-- The app icon, cropped to its tile. Keep in step with packaging/icons/icon.svg. -->
+  <symbol id="app-mark" viewBox="100 100 824 824">
+    <defs>
+      <linearGradient id="app-mark-tile" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#3266e6"/>
+        <stop offset="1" stop-color="#1d47b8"/>
+      </linearGradient>
+      <g id="app-mark-key">
+        <path fill-rule="evenodd" d="M130 512a170 170 0 1 0 340 0a170 170 0 1 0 -340 0Z M230 512a70 70 0 1 1 140 0a70 70 0 1 1 -140 0Z"/>
+        <rect x="400" y="466" width="440" height="92" rx="46"/>
+        <rect x="636" y="500" width="74" height="150" rx="26"/>
+        <rect x="752" y="500" width="74" height="196" rx="26"/>
+      </g>
+    </defs>
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#app-mark-tile)"/>
+    <g transform="translate(512 512) scale(.88) translate(-510 -555) rotate(-40 512 512) translate(-20 0)">
+      <use href="#app-mark-key" transform="translate(14 22)" fill="#0f2a73" opacity=".45"/>
+      <use href="#app-mark-key" fill="#fbf6ec"/>
+    </g>
+  </symbol>
+</svg>
 <header>
-  <span class="mark" aria-hidden="true">K</span>
+  <svg class="mark" aria-hidden="true" focusable="false"><use href="#app-mark"/></svg>
   <h1>Humble Bundle Keys</h1>
   <span class="version" id="version"></span>
   <span class="spacer"></span>
@@ -292,7 +312,7 @@
 
 <dialog id="about" aria-labelledby="about-h" aria-describedby="about-purpose">
   <div class="about-head">
-    <span class="mark" aria-hidden="true">K</span>
+    <svg class="mark" aria-hidden="true" focusable="false"><use href="#app-mark"/></svg>
     <div>
       <h3 id="about-h">Humble Bundle Keys</h3>
       <div class="sub"><span id="about-version"></span> <span class="sep" aria-hidden="true">·</span>
