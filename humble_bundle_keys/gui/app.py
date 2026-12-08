@@ -38,7 +38,7 @@ from humble_bundle_keys.gui import updates, words
 from humble_bundle_keys.gui.machine import under_rosetta
 from humble_bundle_keys.gui.menus import app_menus
 from humble_bundle_keys.gui.page import month_slug, page_html
-from humble_bundle_keys.gui.rows import choice_slug, row_json
+from humble_bundle_keys.gui.rows import choice_slug, row_json, table_json
 from humble_bundle_keys.models import GameKey
 
 log = logging.getLogger(__name__)
@@ -152,7 +152,7 @@ class Api:
     def _table(self) -> dict[str, Any]:
         now = datetime.now(timezone.utc)
         return {
-            "rows": [row_json(row, now) for row in self._rows],
+            "rows": table_json(self._rows, now),
             "csv_path": str(self._csv_path) if self._csv_path else "",
         }
 

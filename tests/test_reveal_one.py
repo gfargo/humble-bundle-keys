@@ -199,3 +199,13 @@ def test_a_missing_button_says_what_the_page_showed():
     other = TextPage("Little Nightmares", "Redeem on Steam")
     summary = nextjs_choice.page_summary(other, ["Redeem", "Copy"])
     assert "Little Nightmares" in summary and "Redeem, Copy" in summary
+
+
+def test_copies_of_one_game_are_numbered_by_url():
+    from humble_bundle_keys.gui.rows import table_json
+
+    second = _row(url=CONTENT_URL + "bbb")
+    first = _row(url=CONTENT_URL + "aaa", key="AAAAA-BBBBB-CCCCC")
+    other = GameKey("A Hat in Time", "steam", "", "Other", humble_url=CONTENT_URL + "c")
+    out = table_json([second, first, other], NOW)
+    assert [r.get("copy") for r in out] == ["copy 2 of 2", "copy 1 of 2", None]

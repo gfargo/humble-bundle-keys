@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from collections import defaultdict
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
@@ -41,3 +43,25 @@ def row_json(row: GameKey, now: datetime) -> dict[str, Any]:
         # One key can be revealed by itself only from its own library page.
         "revealable": status == UNREVEALED and is_content_url(row.humble_url),
     }
+
+
+def table_json(rows: Iterable[GameKey], now: datetime) -> list[dict[str, Any]]:
+    """row_json for every row, numbering copies of the same game.
+
+    Humble sometimes lists one game twice in one bundle (a second copy, or a
+    gift). Each is its own entry with its own key, so the table keeps both
+    and says "copy 1 of 2". Copies are numbered in order of their library
+    URL, so the numbers stay the same each time the CSV is opened.
+    """
+    rows = list(rows)
+    out = [row_json(row, now) for row in rows]
+    groups: dict[tuple[str, str, str], list[int]] = defaultdict(list)
+    for i, row in enumerate(rows):
+        groups[(row.game_title.casefold(), row.platform, row.bundle_name)].append(i)
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        members.sort(key=lambda i: rows[i].humble_url)
+        for n, i in enumerate(members, 1):
+            out[i]["copy"] = f"copy {n} of {len(members)}"
+    return out
