@@ -390,6 +390,61 @@ class Api:
 
         return self._run(work)
 
+    def reveal_key_prompt(self, url: str) -> dict[str, Any]:
+        """What the page asks before revealing one key: title, body, button."""
+        row = self._revealable(url)
+        if isinstance(row, str):
+            return {"ok": False, "error": row}
+        title, body, button = words.reveal_key_confirm(row.game_title, row.bundle_name)
+        return {"ok": True, "url": url, "title": title, "body": body, "button": button}
+
+    def reveal_key(self, url: str, confirmed: bool = False) -> dict[str, Any]:
+        """Reveal one unrevealed key, once the page has asked, and save it."""
+        row = self._revealable(url)
+        if isinstance(row, str):
+            return {"ok": False, "error": row}
+        if not confirmed:
+            return {"ok": False, "cancelled": True}
+
+        def work():
+            opts = flows.RunOptions(storage_state=DEFAULT_STATE_PATH, headless=False)
+            with sync_playwright() as p:
+                # Humble's WAF rejects reveals from a headless browser.
+                browser, context = get_authenticated_context(
+                    p, flows.auth_options(opts, headless=False)
+                )
+                try:
+                    revealed = flows.reveal_one(context, row, report=self.report)
+                finally:
+                    context.close()
+                    browser.close()
+            if revealed is None:
+                return {"revealed": 0, "title": row.game_title, **self._table()}
+            self.report(f"[green]Revealed {row.game_title}.[/]")
+            rows = [revealed if r is row else r for r in self._rows]
+            out = {"revealed": 1, "title": row.game_title, "key": revealed.key}
+            target = self._csv_path or self._ask_save_path()
+            if target is None:
+                self._rows = rows
+                self.report(
+                    "[yellow]The key is shown here but not saved,[/] because no file was "
+                    "chosen. Click Export my keys to save it."
+                )
+                return {**out, **self._table()}
+            return {**out, **self._save(rows, target)}
+
+        return self._run(work)
+
+    def _revealable(self, url: str) -> GameKey | str:
+        """The loaded row at ``url`` if it can be revealed, else why not."""
+        now = datetime.now(timezone.utc)
+        row = next((r for r in self._rows if r.humble_url == url), None)
+        if row is None:
+            return "That key isn't in the table any more. Open your CSV again."
+        if not row_json(row, now)["revealable"]:
+            return f"{row.game_title} can't be revealed from here."
+        return row
+
     # -- helpers ----------------------------------------------------------
 
     def _dialog(self, kind, **kwargs):

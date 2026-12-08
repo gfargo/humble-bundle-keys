@@ -73,6 +73,7 @@
   .state.working { color: var(--ink); }
   .state.done b { color: var(--ok); }
   .state.failed b { color: var(--bad); }
+  .state .key { font: 600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--ink); -webkit-user-select: text; user-select: text; }
   .busy-bar { height: 3px; background: var(--surface); overflow: hidden; position: relative; }
   .busy-bar::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 30%; background: var(--accent); transform: translateX(-100%); opacity: 0; }
   .busy-bar.on::after { opacity: 1; animation: slide 1.3s cubic-bezier(.45,0,.55,1) infinite; }
@@ -94,6 +95,7 @@
   .expiring li { display: grid; grid-template-columns: 72px 1fr auto; gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid rgba(38,37,30,.08); }
   .expiring li:first-child { border-top: 0; }
   .days { font-weight: 600; color: var(--warn); }
+  .expiring .acts { display: flex; gap: 14px; }
   .expiring li.empty { display: block; color: var(--muted); font-size: 14px; }
   select, input[type=search], input[type=text] {
     font: inherit; padding: 6px 9px; border-radius: 6px; border: 1px solid var(--line);
@@ -126,6 +128,7 @@
   .pill.revealed { background: var(--ok-pale); color: var(--ok); }
   .pill.unrevealed { background: var(--accent-pale); color: var(--accent-hover); }
   .pill.expired { background: var(--bad-pale); color: var(--bad); }
+  td button.reveal-key { display: block; margin-top: 4px; font-size: 13px; }
   .empty-state { padding: 56px 24px; max-width: 520px; margin: 0 auto; text-align: center; color: var(--muted); }
   .empty-state h3 { font: 700 24px/1.1 var(--display); color: var(--ink); margin: 0 0 8px; }
   .empty-state p { margin: 0 0 18px; font-size: 15px; }
@@ -464,7 +467,7 @@ function setBusy(on, button, label) {
   S.busy = on;
   $("busy-bar").hidden = !on;
   $("busy-bar").classList.toggle("on", on);
-  for (const b of document.querySelectorAll("#export, #open, #sign-in, #sign-out, #reveal, .reveal-month, .empty-state button")) b.disabled = on;
+  for (const b of document.querySelectorAll("#export, #open, #sign-in, #sign-out, #reveal, .reveal-month, .reveal-key, .empty-state button")) b.disabled = on;
   if (button) {
     if (on) { button.dataset.label = button.textContent; button.textContent = label; }
     else if (button.dataset.label) button.textContent = button.dataset.label;
@@ -534,8 +537,12 @@ function renderExpiring() {
     <li>
       <span class="days">${r.days_left === 0 ? "Today" : plural(r.days_left, "day")}</span>
       <span><div>${esc(r.title)}</div><div class="sub">${esc(r.bundle)} · reveal by ${esc(r.deadline)}</div></span>
-      ${r.month ? `<button class="link reveal-month" data-month="${esc(r.month)}">Reveal month…</button>` : "<span></span>"}
+      <span class="acts">${r.revealable ? `<button class="link reveal-key" data-url="${esc(r.url)}" aria-label="Reveal the key for ${esc(r.title)}">Reveal key…</button>` : ""}${r.month ? `<button class="link reveal-month" data-month="${esc(r.month)}">Reveal month…</button>` : ""}</span>
     </li>`).join("");
+  for (const b of list.querySelectorAll(".reveal-key")) {
+    b.disabled = S.busy;
+    b.onclick = () => revealKey(b.dataset.url, b);
+  }
   for (const b of list.querySelectorAll(".reveal-month")) {
     b.disabled = S.busy;
     b.onclick = () => reveal(b.dataset.month, b);
@@ -615,7 +622,8 @@ function renderTable() {
       <td class="title">${esc(r.title)}</td>
       <td class="platform">${esc(platformName(r.platform))}</td>
       <td class="bundle">${esc(r.bundle)}</td>
-      <td><span class="pill ${r.status}">${STATUS_LABEL[r.status] || esc(r.status)}</span></td>
+      <td><span class="pill ${r.status}">${STATUS_LABEL[r.status] || esc(r.status)}</span>${r.revealable
+        ? `<button class="link reveal-key" data-url="${esc(r.url)}" aria-label="Reveal the key for ${esc(r.title)}"${S.busy ? " disabled" : ""}>Reveal…</button>` : ""}</td>
       <td class="deadline">${r.deadline ? esc(r.deadline) : "—"}</td>
     </tr>`).join("")
     : `<tr><td colspan="5" class="sub">No keys match${q ? ` “${esc(S.query)}”` : ""}${S.status !== "all" ? ` in ${STATUS_LABEL[S.status].toLowerCase()}` : ""}.
@@ -656,6 +664,22 @@ async function reveal(slug, button) {
       : `<b>No new keys in ${esc(name)}.</b> See Activity for each game.`);
 }
 
+/* One key: ask, then reveal it in a browser window and save it to the CSV. */
+async function revealKey(url, button) {
+  if (S.busy) return;
+  const prompt = await api().reveal_key_prompt(url);
+  if (!prompt.ok) { hbk.log(prompt.error, "warning"); return; }
+  if (!(await ask(prompt))) { hbk.log("Cancelled. Nothing was revealed."); return; }
+  const row = S.rows.find((r) => r.url === url);
+  const name = row ? row.title : "the key";
+  await action(button,
+    { button: "Revealing…", working: `Revealing ${name} in the browser window`, failed: `Couldn't reveal ${name}.` },
+    () => api().reveal_key(url, true),
+    (r) => r.revealed
+      ? `<b>Revealed ${esc(r.title)}:</b> <span class="key">${esc(r.key)}</span>${S.csv ? " Saved to your CSV." : ""}`
+      : `<b>${esc(r.title)} wasn't revealed.</b> See Activity for why.`);
+}
+
 function wire() {
   $("sign-in").onclick = (e) => action(e.target,
     { button: "Waiting for sign-in…", working: "Waiting for you to sign in to Humble", failed: "Not signed in." },
@@ -674,6 +698,10 @@ function wire() {
   $("open").onclick = (e) => action(e.target, { button: "Opening…", working: "Opening the CSV", failed: "Couldn't open that file." },
     () => api().open_csv());
   $("reveal").onclick = () => reveal($("month").value);
+  $("rows").onclick = (e) => {
+    const b = e.target.closest(".reveal-key");
+    if (b) revealKey(b.dataset.url, b);
+  };
   $("month").onchange = () => { $("month-other").hidden = $("month").value !== "__other"; };
   $("within").onchange = () => { S.within = Number($("within").value); renderExpiring(); };
   $("search").oninput = () => { S.query = $("search").value; renderTable(); };
