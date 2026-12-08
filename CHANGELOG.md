@@ -5,6 +5,16 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1] — 2026-12-08
+
+### Added
+
+- Desktop app: a game's title, in the table and in Expiring soon, opens that key's page on humblebundle.com in your browser (marked ↗).
+
+### Fixed
+
+- Revealing one key looks for Humble's Reveal button for up to 10 seconds instead of once after 2. When there's still none, the Activity panel says what the page showed: Humble's "page not found" (sign in and export again), or the page's heading and buttons.
+
 ## [0.10.0] — 2026-12-08
 
 ### Added
