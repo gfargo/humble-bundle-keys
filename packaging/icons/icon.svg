@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Source for every app icon file. Rebuild them with packaging/icons/build.sh. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3266e6"/>
+      <stop offset="1" stop-color="#1d47b8"/>
+    </linearGradient>
+    <mask id="bow-hole">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <circle cx="300" cy="512" r="70" fill="#000"/>
+    </mask>
+    <!-- The key, lying flat with the bow on the left. -->
+    <g id="key" mask="url(#bow-hole)">
+      <circle cx="300" cy="512" r="170"/>
+      <rect x="400" y="466" width="440" height="92" rx="46"/>
+      <rect x="636" y="500" width="74" height="150" rx="26"/>
+      <rect x="752" y="500" width="74" height="196" rx="26"/>
+    </g>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  <!-- Tilted 40 degrees, scaled to leave room inside the tile, centred. -->
+  <g transform="translate(512 512) scale(.88) translate(-510 -555) rotate(-40 512 512) translate(-20 0)">
+    <use href="#key" transform="translate(14 22)" fill="#0f2a73" opacity=".45"/>
+    <use href="#key" fill="#fbf6ec"/>
+  </g>
+</svg>
