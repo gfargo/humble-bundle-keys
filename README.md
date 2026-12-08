@@ -6,6 +6,10 @@
 [![Python versions](https://img.shields.io/pypi/pyversions/humble-bundle-keys.svg)](https://pypi.org/project/humble-bundle-keys/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/gfargo/humble-bundle-keys/actions/workflows/ci.yml/badge.svg)](https://github.com/gfargo/humble-bundle-keys/actions/workflows/ci.yml)
+[![Desktop app](https://github.com/gfargo/humble-bundle-keys/actions/workflows/desktop.yml/badge.svg)](https://github.com/gfargo/humble-bundle-keys/actions/workflows/desktop.yml)
+[![Latest release](https://img.shields.io/github/v/release/gfargo/humble-bundle-keys)](https://github.com/gfargo/humble-bundle-keys/releases/latest)
+[![Downloads](https://img.shields.io/pypi/dm/humble-bundle-keys.svg)](https://pypistats.org/packages/humble-bundle-keys)
+[![Sponsor](https://img.shields.io/badge/sponsor-%E2%9D%A4-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/gfargo)
 
 `humble-bundle-keys` walks every page of your [Humble Bundle](https://www.humblebundle.com) Keys & Entitlements list, drives the Humble Choice membership pages on your behalf, captures every revealed key it finds, and writes them all into a single CSV you can sort, search, and bulk-paste into Steam.
 
@@ -54,6 +58,10 @@ A small window for the common jobs: sign in, export every key to a CSV, see
 which unrevealed keys are close to their reveal deadline, and (after a
 confirmation) reveal one Humble Choice month. Everything else stays in the CLI.
 
+![The desktop app after an export of a sample library: 12 keys saved, three keys in Expiring soon, the key table with 6 revealed, 4 unrevealed and 2 expired, and the Activity panel.](https://raw.githubusercontent.com/gfargo/humble-bundle-keys/main/.github/images/desktop-app-main.png)
+
+<sub>The window after an export, on a sample CSV with invented keys.</sub>
+
 ```bash
 pip install 'humble-bundle-keys[gui]'    # Linux: also pip install 'pywebview[qt]'
 humble-bundle-keys gui
@@ -84,6 +92,11 @@ pyinstaller packaging/humble-bundle-keys.spec --noconfirm
 ```
 
 See [packaging/README.md](packaging/README.md) for what each package contains.
+
+The app checks GitHub for a newer release when it opens, at most once a day, and
+**About** has the version, the links and a **Check now** button:
+
+<img src="https://raw.githubusercontent.com/gfargo/humble-bundle-keys/main/.github/images/desktop-app-about.png" width="560" alt="The About panel: the app icon, version 0.9.2 by @gfargo, what the app does, Sponsor on GitHub and Work with me, and an update check that says 0.9.2 is the latest version.">
 
 ## What it does
 
