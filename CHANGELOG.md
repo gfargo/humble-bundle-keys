@@ -5,6 +5,12 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.3] — 2026-12-08
+
+### Changed
+
+- **README: screenshots of the desktop app and more badges.** The Desktop app section shows the window after an export and the About panel. New badges show the desktop build, the latest release, monthly downloads and a link to sponsor the app. This release exists so the PyPI page gets the new README; the code is the same as 0.9.2.
+
 ## [0.9.2] — 2026-12-08
 
 ### Changed
