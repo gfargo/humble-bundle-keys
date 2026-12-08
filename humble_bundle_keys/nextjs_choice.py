@@ -639,6 +639,31 @@ def reveal_item(page: Page, url: str) -> bool:
     return False
 
 
+def is_content_url(url: str) -> bool:
+    """True for one entry's page in the redesigned library (what rows link to)."""
+    return bool(url) and url.startswith(CONTENT_URL) and len(url) > len(CONTENT_URL)
+
+
+def reveal_one(context: BrowserContext, url: str) -> ItemState | None:
+    """Reveal the key on one content page and return what the page then says.
+
+    If the key was already revealed (on the website, say), it is returned
+    without clicking anything. Returns None when no key could be revealed.
+    """
+    page = context.new_page()
+    try:
+        state = read_item_state(page, url)
+        if state and state.key:
+            log.info("%s was already revealed", state.title or url)
+            return state
+        if not reveal_item(page, url):
+            return None
+        state = read_item_state(page, url)
+        return state if state and state.key else None
+    finally:
+        page.close()
+
+
 def claim_month(
     context: BrowserContext,
     slug: str,

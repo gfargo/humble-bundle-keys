@@ -5,6 +5,12 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Desktop app: reveal one key.** Every unrevealed key in the table now has a Reveal… link under its status, and each key in Expiring soon has a Reveal key… link. The app asks first, naming the game and where it came from, then opens a browser window on that key's page in your Humble library, reveals it, and saves it to your CSV. The new key shows next to the buttons. This works for Choice, Monthly and bundle keys alike. Rows from CSVs written before 0.7 (Humble's library redesign) don't link to their own page; export your keys again to get the link.
+
 ## [0.9.3] — 2026-12-08
 
 ### Changed

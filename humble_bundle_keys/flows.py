@@ -13,7 +13,7 @@ The CLI and the desktop GUI both drive these. Nothing here prints or prompts:
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from playwright.sync_api import Playwright
@@ -276,6 +276,39 @@ def export(rows: list[GameKey], output: Path, *, merge: bool = False) -> tuple[l
         rows = merge_with_existing(rows, output)
     n_written = write_csv(rows, output)
     return rows, n_written
+
+
+def reveal_one(context, row: GameKey, report: Report = _quiet) -> GameKey | None:
+    """Reveal the key of one row (one library entry). Returns the updated row.
+
+    Only rows from the redesigned library pages link to their own entry, so
+    only those can be revealed one at a time. Returns None if nothing was
+    revealed.
+    """
+    from humble_bundle_keys.nextjs_choice import is_content_url
+    from humble_bundle_keys.nextjs_choice import reveal_one as _reveal_one
+
+    if not is_content_url(row.humble_url):
+        report(
+            f"[yellow]{row.game_title} can't be revealed on its own:[/] this row doesn't "
+            "link to its page in your Humble library. Export your keys again, then try."
+        )
+        return None
+    report(f"Revealing {row.game_title} ({row.bundle_name or 'Humble'})...")
+    state = _reveal_one(context, row.humble_url)
+    if state is None:
+        report(
+            f"[red]Couldn't reveal {row.game_title}.[/] Humble's page had no reveal button "
+            "this app recognised. You can reveal it on humblebundle.com instead."
+        )
+        return None
+    return replace(
+        row,
+        key=state.key,
+        redeemed_on_humble=True,
+        redemption_deadline=row.redemption_deadline or state.deadline,
+        key_status="",
+    )
 
 
 def claim_month(

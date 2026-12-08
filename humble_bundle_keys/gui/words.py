@@ -270,3 +270,15 @@ def reveal_confirm(display: str, count: int | None) -> tuple[str, str, str]:
     )
     button = f"Reveal {_n(count, 'key')}" if count else "Reveal keys"
     return f"Reveal {display}?", body, button
+
+
+def reveal_key_confirm(title: str, bundle: str) -> tuple[str, str, str]:
+    """Title, body and confirm-button label for revealing one key."""
+    source = f" from {bundle}" if bundle else ""
+    body = (
+        f"This reveals the key for {title}{source} on Humble. Once a key is shown, "
+        "Humble counts that game as claimed.\n\n"
+        "A browser window opens for a few seconds and closes by itself. The key is "
+        "then added to your CSV."
+    )
+    return f"Reveal {title}?", body, "Reveal key"
