@@ -209,3 +209,12 @@ def test_copies_of_one_game_are_numbered_by_url():
     other = GameKey("A Hat in Time", "steam", "", "Other", humble_url=CONTENT_URL + "c")
     out = table_json([second, first, other], NOW)
     assert [r.get("copy") for r in out] == ["copy 2 of 2", "copy 1 of 2", None]
+
+
+def test_the_reveal_dialog_names_the_copy(api):
+    api._rows = [_row(url=CONTENT_URL + "b"), _row(url=CONTENT_URL + "a")]
+    prompt = api.reveal_key_prompt(CONTENT_URL + "b")
+    assert prompt["title"] == "Reveal A Hat in Time (copy 2 of 2)?"
+    assert "A Hat in Time (copy 2 of 2) from August 2018" in prompt["body"]
+    api._rows = [_row()]
+    assert api.reveal_key_prompt(URL)["title"] == "Reveal A Hat in Time?"

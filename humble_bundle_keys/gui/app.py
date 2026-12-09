@@ -38,7 +38,7 @@ from humble_bundle_keys.gui import updates, words
 from humble_bundle_keys.gui.machine import under_rosetta
 from humble_bundle_keys.gui.menus import app_menus
 from humble_bundle_keys.gui.page import month_slug, page_html
-from humble_bundle_keys.gui.rows import choice_slug, row_json, table_json
+from humble_bundle_keys.gui.rows import choice_slug, copy_labels, row_json, table_json
 from humble_bundle_keys.models import GameKey
 
 log = logging.getLogger(__name__)
@@ -411,7 +411,8 @@ class Api:
         row = self._revealable(url)
         if isinstance(row, str):
             return {"ok": False, "error": row}
-        title, body, button = words.reveal_key_confirm(row.game_title, row.bundle_name)
+        copy = copy_labels(self._rows).get(self._rows.index(row), "")
+        title, body, button = words.reveal_key_confirm(row.game_title, row.bundle_name, copy)
         return {"ok": True, "url": url, "title": title, "body": body, "button": button}
 
     def reveal_key(self, url: str, confirmed: bool = False) -> dict[str, Any]:

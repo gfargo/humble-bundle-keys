@@ -272,13 +272,18 @@ def reveal_confirm(display: str, count: int | None) -> tuple[str, str, str]:
     return f"Reveal {display}?", body, button
 
 
-def reveal_key_confirm(title: str, bundle: str) -> tuple[str, str, str]:
-    """Title, body and confirm-button label for revealing one key."""
+def reveal_key_confirm(title: str, bundle: str, copy: str = "") -> tuple[str, str, str]:
+    """Title, body and confirm-button label for revealing one key.
+
+    ``copy`` ("copy 2 of 2") names which entry, when the bundle lists the
+    game more than once.
+    """
     source = f" from {bundle}" if bundle else ""
+    which = f" ({copy})" if copy else ""
     body = (
-        f"This reveals the key for {title}{source} on Humble. Once a key is shown, "
+        f"This reveals the key for {title}{which}{source} on Humble. Once a key is shown, "
         "Humble counts that game as claimed.\n\n"
         "A browser window opens for a few seconds and closes by itself. The key is "
         "then added to your CSV."
     )
-    return f"Reveal {title}?", body, "Reveal key"
+    return f"Reveal {title}{which}?", body, "Reveal key"
