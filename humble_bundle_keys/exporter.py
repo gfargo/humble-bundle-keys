@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import csv
 import logging
+import os
 import re
+import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -41,18 +43,45 @@ def _enrich(rows: Iterable[GameKey]) -> list[GameKey]:
 
 
 def write_csv(rows: Iterable[GameKey], output_path: Path) -> int:
-    """Write rows to ``output_path``. Returns count written."""
+    """Write rows to ``output_path``. Returns count written.
+
+    The rows go to a temporary file in the same folder, which then replaces
+    ``output_path`` in one step, so an interrupted write (Ctrl-C, a full
+    disk) leaves the previous CSV as it was instead of half a file.
+    """
     rows = _enrich(rows)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=CSV_HEADERS)
-        writer.writeheader()
-        n = 0
-        for row in rows:
-            writer.writerow(row.to_row())
-            n += 1
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{output_path.name}.", suffix=".tmp", dir=output_path.parent
+    )
+    tmp = Path(tmp_name)
+    n = 0
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=CSV_HEADERS)
+            writer.writeheader()
+            for row in rows:
+                writer.writerow(row.to_row())
+                n += 1
+            f.flush()
+            os.fsync(f.fileno())
+        if output_path.exists():
+            # mkstemp makes the file private (0600); keep the CSV's own mode.
+            os.chmod(tmp, output_path.stat().st_mode & 0o777)
+        else:
+            os.chmod(tmp, 0o666 & ~_umask())
+        os.replace(tmp, output_path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     log.info("Wrote %d rows to %s", n, output_path)
     return n
+
+
+def _umask() -> int:
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
 
 
 def _identity(gk: GameKey) -> tuple[str, str, str]:
@@ -125,23 +154,29 @@ def drop_repeats(rows: Iterable[GameKey]) -> list[GameKey]:
 
 
 def read_csv(path: Path) -> list[GameKey]:
-    """Read a CSV this tool wrote (any version) back into rows."""
+    """Read a CSV this tool wrote (any version) back into rows.
+
+    Accepts the file after a spreadsheet has saved it: ``utf-8-sig`` drops
+    the byte-order mark Excel's "CSV UTF-8" puts first (which would otherwise
+    rename the first column), and cells missing from a short row read as "".
+    """
     rows = []
-    with path.open("r", encoding="utf-8", newline="") as f:
+    with path.open("r", encoding="utf-8-sig", newline="") as f:
         for r in csv.DictReader(f):
+            cell = {name: value or "" for name, value in r.items() if name}.get
             rows.append(
                 GameKey(
-                    game_title=r.get("game_title", ""),
-                    platform=r.get("platform", ""),
-                    key=r.get("key", ""),
-                    bundle_name=r.get("bundle_name", ""),
-                    bundle_date=r.get("bundle_date", ""),
-                    redemption_deadline=r.get("redemption_deadline", ""),
-                    redeemed_on_humble=(r.get("redeemed_on_humble") or "false").lower() == "true",
-                    os_support=r.get("os_support", ""),
-                    humble_url=r.get("humble_url", ""),
+                    game_title=cell("game_title", ""),
+                    platform=cell("platform", ""),
+                    key=cell("key", ""),
+                    bundle_name=cell("bundle_name", ""),
+                    bundle_date=cell("bundle_date", ""),
+                    redemption_deadline=cell("redemption_deadline", ""),
+                    redeemed_on_humble=cell("redeemed_on_humble", "").lower() == "true",
+                    os_support=cell("os_support", ""),
+                    humble_url=cell("humble_url", ""),
                     # Absent in CSVs written before 0.7; _enrich recomputes it.
-                    key_status=r.get("key_status") or "",
+                    key_status=cell("key_status", ""),
                 )
             )
     return rows
@@ -163,7 +198,17 @@ def merge_with_existing(
 
     existing: dict[tuple[str, str, str], GameKey] = {}
     for gk in read_csv(existing_path):
-        existing[_identity(gk)] = gk
+        key_id = _identity(gk)
+        copy = 1
+        while key_id in existing:
+            if gk.key and existing[key_id].key == gk.key:
+                break  # the same row written twice: keep one
+            # Two copies of a game in one order share a URL and title (CSVs
+            # before 0.7 linked the order, not the entry): keep each one.
+            copy += 1
+            base = _identity(gk)
+            key_id = (f"{base[0]}#{copy}", base[1], base[2])
+        existing.setdefault(key_id, gk)
 
     by_key = {
         gk.key: key_id

@@ -351,12 +351,7 @@ class Api:
         display = slug_to_display(slug)
         if display is None:
             return {"ok": False, "error": _not_a_month(slug)}
-        count = sum(
-            1
-            for row in self._rows
-            if choice_slug(row.bundle_name) == slug
-            and row_json(row, datetime.now(timezone.utc))["status"] == "unrevealed"
-        )
+        count = self._unrevealed_in(slug)
         title, body, button = words.reveal_confirm(display, count or None)
         return {"ok": True, "slug": slug, "title": title, "body": body, "button": button}
 
@@ -369,6 +364,7 @@ class Api:
             return {"ok": False, "error": _not_a_month(slug)}
         if not confirmed:
             return {"ok": False, "cancelled": True}
+        count = self._unrevealed_in(slug)
 
         def work():
             opts = flows.RunOptions(
@@ -377,6 +373,9 @@ class Api:
                 headless=False,
                 membership_only=slug,
                 claim_delay_s=3.0,
+                # The page asked about this many keys; never reveal more,
+                # even when Humble lists keys the loaded CSV doesn't have.
+                max_claims=count or flows.RunOptions.max_claims,
                 yes=True,  # the page asked, with the month and the count
             )
             with sync_playwright() as p:
@@ -464,6 +463,15 @@ class Api:
 
     # -- helpers ----------------------------------------------------------
 
+    def _unrevealed_in(self, slug: str) -> int:
+        """Unrevealed keys of one Choice month in the loaded table."""
+        now = datetime.now(timezone.utc)
+        return sum(
+            1
+            for row in self._rows
+            if choice_slug(row.bundle_name) == slug and row_json(row, now)["status"] == "unrevealed"
+        )
+
     def _dialog(self, kind, **kwargs):
         if self._window is None:
             return None
@@ -479,7 +487,9 @@ class Api:
             return None
         path = Path(chosen if isinstance(chosen, str) else chosen[0])
         if path.suffix.lower() != ".csv":
-            path = path.with_suffix(".csv")
+            # Add the extension rather than replace one: "keys-12.10.2026"
+            # must not become "keys-12.10.csv", a file nobody was asked about.
+            path = path.with_name(path.name + ".csv")
         return path
 
     def _save(self, rows: list[GameKey], target: Path) -> dict[str, Any]:
