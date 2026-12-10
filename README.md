@@ -56,7 +56,10 @@ After the run, your CSV is at `./humble-bundle-keys.csv` and a full DEBUG-level 
 
 A small window for the common jobs: sign in, export every key to a CSV, see
 which unrevealed keys are close to their reveal deadline, and (after a
-confirmation) reveal one Humble Choice month. Everything else stays in the CLI.
+confirmation) reveal a single key or one Humble Choice month. A game's title
+opens its page on humblebundle.com (↗), and a game Humble lists more than once
+in a bundle is labelled "copy 1 of 2", "copy 2 of 2" so each copy stays its
+own entry. Everything else stays in the CLI.
 
 ![The desktop app after an export of a sample library: 12 keys saved, three keys in Expiring soon with Reveal key… and Reveal month… links, the key table with 6 revealed, 4 unrevealed and 2 expired, a Reveal… link under each unrevealed key, and the Activity panel.](https://raw.githubusercontent.com/gfargo/humble-bundle-keys/main/.github/images/desktop-app-main.png)
 
