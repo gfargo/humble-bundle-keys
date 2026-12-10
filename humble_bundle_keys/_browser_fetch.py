@@ -40,13 +40,16 @@ class BrowserFetchResponse:
 # JavaScript snippet evaluated inside the page. Single source of truth so
 # tests can assert on the shape we send.
 FETCH_SCRIPT = """
-async ({ url, method, body, headers }) => {
+async ({ url, method, body, headers, timeoutMs }) => {
   // Same-origin POST. Cookies attach automatically; the include flag is
   // intentionally omitted to keep CORS/SameSite handling permissive.
+  // page.evaluate has no timeout of its own, so a stalled request would hang
+  // the run: the signal aborts it (and the body read) instead.
   const resp = await fetch(url, {
     method: method || 'POST',
     headers: headers || {},
     body: body,
+    signal: AbortSignal.timeout(timeoutMs || 20000),
   });
   const text = await resp.text();
   let parsed = null;
@@ -92,7 +95,7 @@ def post_form_in_browser(
     page.set_default_timeout(timeout_ms)
     raw = page.evaluate(
         FETCH_SCRIPT,
-        {"url": url, "method": "POST", "body": body, "headers": headers},
+        {"url": url, "method": "POST", "body": body, "headers": headers, "timeoutMs": timeout_ms},
     )
     return BrowserFetchResponse(
         status=int(raw.get("status") or 0),

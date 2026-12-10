@@ -45,7 +45,7 @@ from playwright.sync_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
 
-from humble_bundle_keys.models import ExtractStats, GameKey
+from humble_bundle_keys.models import ExtractStats, GameKey, mask_key
 
 log = logging.getLogger(__name__)
 
@@ -351,7 +351,9 @@ class BrowserChoiceClaimer:
                 attempt.error = f"unhandled exception: {e}"
                 log.warning("  Claim threw: %s", e)
             attempts.append(attempt)
-            if attempt.success and attempt.key:
+            # Count every click, not only those whose key appeared in time:
+            # the click may have used the slot all the same.
+            if not self.options.dry_run or attempt.success:
                 local_claims += 1
             # Polite delay between cards regardless of outcome.
             if not self.options.dry_run:
@@ -429,7 +431,7 @@ class BrowserChoiceClaimer:
                 # Still try to extract the key
                 attempt.key = self._extract_key(modal)
                 if attempt.key:
-                    log.info("    → Existing key extracted: %s", attempt.key)
+                    log.info("    → Existing key extracted: %s", mask_key(attempt.key))
                 self._close_modal(page)
                 return
             attempt.error = "'Get Game on Steam' button not found"
@@ -499,7 +501,7 @@ class BrowserChoiceClaimer:
         if key_text:
             attempt.success = True
             attempt.key = key_text
-            log.info("    → Key revealed: %s", key_text)
+            log.info("    → Key revealed: %s", mask_key(key_text))
         elif not attempt.error:
             attempt.error = "no key extracted"
             log.warning("    No key extracted from modal")

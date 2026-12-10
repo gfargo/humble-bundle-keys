@@ -343,8 +343,10 @@ async ({query, limit, maxPages}) => {
       else if (key.endsWith("_hideRevealed") || key.endsWith("_hideExpired")) v = "false";
       form.append(key, v);
     }
+    // page.evaluate never times out by itself: abort a stalled request.
     const response = await window.__hbkFetch(captured.url, {
       method: "POST", headers: captured.headers, body: form,
+      signal: AbortSignal.timeout(20000),
     });
     if (!response.ok) return texts.length ? texts : null;
     const text = await response.text();
@@ -393,11 +395,20 @@ def _replay_search(
     return bodies or None
 
 
-def _walk_pages(page: Page, bodies: list, search, display: str) -> list[dict[str, Any]]:
-    """Fallback: page through the search results the way a person would."""
+def _walk_pages(
+    page: Page, bodies: list, search, display: str, reset_filters: bool = True
+) -> list[dict[str, Any]]:
+    """Fallback: page through the search results the way a person would.
+
+    ``reset_filters`` False (--dry-run) leaves the account's saved Sort &
+    Filter choices alone, since resetting them changes the account.
+    """
     search.fill("")
     page.wait_for_timeout(1_500)
-    _reset_library_filters(page, bodies)
+    if reset_filters:
+        _reset_library_filters(page, bodies)
+    else:
+        log.info("Dry run: leaving saved library filters as they are; they may hide keys.")
     before = len(bodies)
     search.fill(display)
     if not _wait_for_body(page, bodies, before):
@@ -480,7 +491,10 @@ def _response_logger(bodies: list):
 
 
 def list_month_items(
-    context: BrowserContext, slug: str, page: Page | None = None
+    context: BrowserContext,
+    slug: str,
+    page: Page | None = None,
+    reset_filters: bool = True,
 ) -> list[MonthItem]:
     """Return the purchased items of one Choice month.
 
@@ -508,7 +522,7 @@ def list_month_items(
             log.debug("Read %s with a repeated search request", display)
         else:
             log.info("Paging through the library search for %s", display)
-            search_bodies = _walk_pages(page, bodies, search, display)
+            search_bodies = _walk_pages(page, bodies, search, display, reset_filters)
     finally:
         page.remove_listener("response", on_response)
         if own_page:
@@ -711,7 +725,7 @@ def claim_month(
     revealed = 0
     attempts = 0
     try:
-        items = list_month_items(context, slug, page=page)
+        items = list_month_items(context, slug, page=page, reset_filters=not dry_run)
         for item in items:
             key = item.key
             redeemed_at = item.redeemed_at

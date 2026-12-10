@@ -85,7 +85,8 @@ def test_claim_choice_stops_on_no(monkeypatch):
 
     monkeypatch.setattr(flows, "ChoiceClaimer", boom)
     rec = Recorder(answer=False)
-    assert flows.claim_choice(object(), [{}], flows.RunOptions(), rec.report, rec.confirm) == []
+    got = flows.claim_choice(object(), [{}], flows.RunOptions(), rec.report, rec.confirm)
+    assert got == ([], 0)
     assert "2 Choice game(s)" in rec.asked[0]
 
 

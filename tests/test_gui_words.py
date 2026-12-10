@@ -129,16 +129,28 @@ def test_under_rosetta_is_false_off_macos(monkeypatch):
     assert machine.under_rosetta() is False
 
 
-def test_under_rosetta_matches_sysctl():
-    import subprocess
-    import sys
+class _FakeLibc:
+    """sysctlbyname that reports ``translated``, or fails when it is None."""
 
+    def __init__(self, translated):
+        outer = self
+
+        def sysctlbyname(name, value_ptr, size_ptr, new, new_len):
+            if outer.translated is None:
+                return -1  # Intel Mac: the name doesn't exist
+            value_ptr._obj.value = outer.translated  # the c_int behind byref()
+            return 0
+
+        self.translated = translated
+        self.sysctlbyname = sysctlbyname
+
+
+@pytest.mark.parametrize(("translated", "expected"), [(1, True), (0, False), (None, False)])
+def test_under_rosetta_reads_proc_translated(monkeypatch, translated, expected):
+    # Compared against a fake libc, not a `sysctl` subprocess: a child process
+    # can run natively while the test runs translated, or the other way round.
     from humble_bundle_keys.gui import machine
 
-    if sys.platform != "darwin":
-        assert machine.under_rosetta() is False
-        return
-    out = subprocess.run(
-        ["sysctl", "-n", "sysctl.proc_translated"], capture_output=True, text=True
-    ).stdout.strip()
-    assert machine.under_rosetta() is (out == "1")
+    monkeypatch.setattr(machine.sys, "platform", "darwin")
+    monkeypatch.setattr(machine.ctypes, "CDLL", lambda name: _FakeLibc(translated))
+    assert machine.under_rosetta() is expected

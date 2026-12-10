@@ -238,7 +238,9 @@ class Api:
         result = updates.check(
             __version__, frozen=_frozen(), apple_silicon=under_rosetta()
         )
-        if not result.get("error"):
+        if not result.get("error") and not result.get("building"):
+            # A release whose download isn't built yet is asked about again
+            # at the next launch, not a day later.
             self._settings["update_checked_at"] = time.time()
             self._save_settings()
         self._last_update = result

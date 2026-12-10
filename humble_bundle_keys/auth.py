@@ -180,6 +180,23 @@ def install_chromium() -> None:
 
 def _ensure_state_dir(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.parent == DEFAULT_STATE_DIR:
+        _make_private(path.parent, 0o700)
+
+
+def _make_private(path: Path, mode: int = 0o600) -> None:
+    """Let only this user read the saved session: it holds the sign-in cookie.
+
+    Only the file itself, and our own folder: a --storage-state path the user
+    chose may sit in a folder whose permissions are theirs to set. Windows
+    has no such mode bits, so there this does nothing.
+    """
+    if os.name == "nt":
+        return
+    try:
+        path.chmod(mode)
+    except OSError as e:
+        log.debug("Could not restrict %s: %s", path, e)
 
 
 def _state_exists(path: Path) -> bool:
@@ -376,6 +393,7 @@ def _interactive_login(playwright: Playwright, state_path: Path) -> None:
 
     _ensure_state_dir(state_path)
     context.storage_state(path=str(state_path))
+    _make_private(state_path)
     log.info("Saved session to %s", state_path)
     browser.close()
 
@@ -414,6 +432,7 @@ def get_authenticated_context(
         state_path.unlink()
 
     if _state_exists(state_path):
+        _make_private(state_path)  # saved before 0.10.5 with the default mode
         browser = launch_browser(playwright, headless=options.headless)
         try:
             context = browser.new_context(storage_state=str(state_path))
