@@ -5,6 +5,17 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- A CSV saved from Excel ("CSV UTF-8") no longer loses keys on `--merge` or in the desktop app. The byte-order mark Excel adds used to blank every title, so rows from one order merged into one. Rows with missing cells no longer crash the merge or the app's search box.
+- The CSV is written to a temporary file and then swapped in, so Ctrl-C or a full disk during the write leaves the previous CSV whole.
+- Merging keeps both copies of a game from one order in CSVs written before 0.7, where the copies share a link. A row written twice with the same key is still kept once.
+- Desktop app: Reveal a Choice month stops at the number of keys the dialog named. It used to reveal every unrevealed key Humble listed for that month, which could be more when the CSV was out of date.
+- Desktop app: saving as `keys-12.10.2026` writes `keys-12.10.2026.csv`. The extension used to replace the last dot's part, so it wrote into `keys-12.10.csv`, a file the save dialog never asked about.
+- `diagnose`: `safe-to-share.zip` leaves out page screenshots, which can show revealed keys and the account name. Gamekeys are now redacted in every form they appear in (`?key=`, `/order/<gamekey>` and the `gamekey` JSON field), not only `gamekey=`.
+
 ## [0.10.3] — 2026-12-08
 
 ### Added

@@ -28,8 +28,8 @@ screenshots):
       console.log
       trace.zip
     safe-to-share/        ← sanitised copies, OK to attach to a GH issue
-      page-01.html
-      page-01.png
+      page-01.html        ← HTML only: a screenshot can show keys and the
+                            account name, and redaction can't reach pixels
       api/...
       library-item/...    ← HTML only; the screenshot can show the key
       membership/...      ← HTML only, for the same reason
@@ -42,7 +42,9 @@ Sanitisation rules
 * Any key-shaped substring (XXXXX-XXXXX-XXXXX or 12+ alphanum block) →
   ``REDACTED-KEY``
 * Any email address →                   ``REDACTED@example.com``
-* Humble ``gamekey`` URL params →       ``REDACTED-GAMEKEY``
+* Humble gamekeys in URLs (``gamekey=``, ``key=``, ``/order/<gamekey>``)
+  →                                     ``REDACTED-GAMEKEY``
+* Any ``gamekey`` / ``gamekeys`` JSON field → REDACTED
 * Any ``redeemed_key_val`` in JSON →    ``"REDACTED-KEY"``
 * Any ``customer_email`` / ``download_email`` JSON field → REDACTED
 * The same field names (and the new site's ``keyFormatted`` /
@@ -88,8 +90,10 @@ KEY_PATTERN = re.compile(
     r"\b([A-Z0-9]{4,8}(?:-[A-Z0-9]{4,8}){1,4}|[A-Z0-9]{12,25})\b"
 )
 EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
-# Humble's gamekey URL parameter is a 16-char alnum string.
-GAMEKEY_URL_PARAM = re.compile(r"(gamekey=)[A-Za-z0-9]{6,32}")
+# A Humble gamekey (16 mixed-case alnum characters) identifies an order, and
+# anyone holding it can open that order's download page. It shows up as
+# ?gamekey=, as ?key= (/downloads?key=, gift?key=) and in /api/v1/order/<gk>.
+GAMEKEY_URL_PARAM = re.compile(r"((?:[?&](?:game)?key=)|/order/)[A-Za-z0-9]{6,32}")
 
 # JSON fields whose values must always be redacted.
 SENSITIVE_JSON_KEYS = {
@@ -114,6 +118,9 @@ SENSITIVE_JSON_KEYS = {
     "keyformatted",
     "externalaccountname",
     "email",
+    # Order ids: the gamekey opens the order's downloads without a sign-in.
+    "gamekey",
+    "gamekeys",
 }
 
 # The same fields written as text: inside HTML, or inside a server-action
@@ -710,11 +717,9 @@ def sanitise_capture(base: Path) -> Path:
     # HTML pages
     for src in sorted(raw.glob("page-*.html")):
         _sanitise_html_file(src, safe / src.name)
-    # Screenshots — copy verbatim (they're rendered images and our scraper
-    # selectors don't depend on visible text). Optional: a future version
-    # could OCR + redact, but for now copy.
-    for src in sorted(raw.glob("page-*.png")):
-        shutil.copy2(src, safe / src.name)
+    # No page screenshots: the old keys table shows revealed keys and the
+    # header shows the account name, and text redaction can't reach pixels.
+    # They stay in raw/ for the user to look at.
     # API JSON — all XHRs from both phases (keys-page + membership-page) live
     # together here. Identify by URL inside each JSON file.
     for src in sorted((raw / "api").glob("*.json")):
