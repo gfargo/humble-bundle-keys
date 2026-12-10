@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,9 @@ class OrderCache:
         if enabled:
             try:
                 cache_dir.mkdir(parents=True, exist_ok=True)
+                # Cached orders hold revealed keys: only this user may read them.
+                if os.name != "nt":
+                    cache_dir.chmod(0o700)
             except Exception as e:
                 log.warning("Could not create cache dir %s: %s", cache_dir, e)
                 self.enabled = False
@@ -101,7 +105,9 @@ class OrderCache:
             return
         path = self._path(gamekey)
         try:
-            path.write_text(json.dumps(order), encoding="utf-8")
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(json.dumps(order))
         except Exception as e:
             log.debug("Failed to write cache %s: %s", path, e)
 

@@ -144,6 +144,11 @@ def update_text(result: dict) -> tuple[str, str]:
     if result.get("error"):
         return "warning", f"Couldn't check for updates. {result['error']}"
     latest = result.get("latest", "")
+    if result.get("building"):
+        return "info", (
+            f"Version {latest} is out, but the download for this computer is still "
+            "being built. Check again in a few minutes."
+        )
     if not result.get("available"):
         return "info", f"You're up to date: {latest} is the latest version."
     if result.get("file"):

@@ -5,6 +5,19 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Desktop app: the update notice waits until the download for your computer is attached to the release. It used to appear as soon as the PyPI files went up, while the desktop builds were still running. Until then a manual check says the download is still being built, and the launch check asks again next time instead of a day later.
+- Desktop app: a second click on Reveal while the question is open does nothing, instead of leaving Reveal unable to respond. File > Open and File > Export wait until the question is answered, and an action started while another task runs says so in Activity instead of doing nothing.
+- The saved sign-in (`~/.humble-bundle-keys/storage_state.json`) and the cached orders are readable only by you (mode 600; their folders 700). A session saved by an earlier version is tightened the next time it is used.
+- Log lines no longer carry whole keys: `--browser-claim` logs the first five characters.
+- A request made inside the browser page gives up after 20 seconds instead of hanging the run.
+- `--max-claims` counts claim attempts, not keys received, so a claim that used a Choice slot and then failed still counts. `--claim-choice` and `--browser-claim` now share one budget instead of getting the full cap each.
+- `--dry-run` no longer resets the library's saved Sort & Filter choices, which Humble stores on your account.
+- CI runs the desktop app's tests (it installs the `gui` extra), and the Rosetta check is tested against a fake `sysctlbyname` instead of a `sysctl` subprocess, which made it fail at random.
+
 ## [0.10.4] — 2026-12-10
 
 ### Fixed

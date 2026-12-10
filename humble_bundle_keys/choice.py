@@ -446,6 +446,10 @@ class ChoiceClaimer:
 
                 attempt = self.claim_one(order, tpk)
                 result.attempts.append(attempt)
+                # --max-claims counts attempts, not keys: a claim that used the
+                # slot but then failed to return a key still used the slot.
+                if attempt.success or not self.options.dry_run:
+                    claims_made += 1
                 if attempt.success:
                     self.stats.keys_revealed += 1
                     # Build a GameKey row out of the now-revealed tpk so the
@@ -453,7 +457,6 @@ class ChoiceClaimer:
                     tpk_with_key = dict(tpk)
                     tpk_with_key["redeemed_key_val"] = attempt.key
                     result.revealed_keys.append(_extract_tpk(tpk_with_key, order))
-                    claims_made += 1
                     log.info("Claimed %s (%s)", attempt.title, attempt.short_id)
                 else:
                     self.stats.errors.append(

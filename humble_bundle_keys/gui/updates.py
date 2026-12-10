@@ -81,6 +81,10 @@ def check(
     release page), ``file`` (the package for this computer, standalone app
     only) and ``pip`` (the upgrade command, for a pip install). On failure,
     ``error`` says why and ``available`` is False.
+
+    The standalone app only counts a release as available once its package
+    for this computer is attached. PyPI's files go up first and the desktop
+    builds take a while longer, so for that stretch ``building`` is True.
     """
     try:
         release = fetch(f"humble-bundle-keys/{current}")
@@ -108,7 +112,10 @@ def check(
     if frozen:
         name = package_name(latest, package_suffix(apple_silicon=apple_silicon))
         assets = {a.get("name") for a in release.get("assets") or [] if isinstance(a, dict)}
-        result["file"] = name if name and (not assets or name in assets) else None
+        result["file"] = name if name and name in assets else None
+        if result["available"] and name and not result["file"]:
+            result["available"] = False
+            result["building"] = True
     else:
         result["pip"] = "pip install --upgrade 'humble-bundle-keys[gui]'"
     return result

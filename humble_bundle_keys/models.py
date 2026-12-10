@@ -6,6 +6,12 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 
+def mask_key(key: str) -> str:
+    """A key as log lines show it: enough to tell keys apart, not to redeem one."""
+    key = key or ""
+    return key[:5] + "…" if len(key) > 5 else "…"
+
+
 @dataclass
 class GameKey:
     """A single game key entry.

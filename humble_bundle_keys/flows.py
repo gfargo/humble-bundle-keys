@@ -227,6 +227,7 @@ def collect(
     browser, context = get_authenticated_context(playwright, auth_options(opts, headless))
     try:
         rows, stats, api = scan(context, opts.scraper, api_opts, scrape_opts, report)
+        claims_used = 0  # one --max-claims budget across both claim phases
 
         # Optional second phase: claim Humble Choice subscription games.
         if opts.claim_choice:
@@ -237,7 +238,8 @@ def collect(
                     "with --scraper api or --scraper auto.[/]"
                 )
             else:
-                extra_rows = claim_choice(context, api.orders, opts, report, confirm)
+                extra_rows, tried = claim_choice(context, api.orders, opts, report, confirm)
+                claims_used += tried
                 rows.extend(extra_rows)
                 stats.keys_revealed += len(extra_rows)
 
@@ -251,11 +253,21 @@ def collect(
                     "(uses its order list to derive membership slugs), or an "
                     "explicit --membership-only month.[/]"
                 )
+            elif claims_used >= opts.max_claims:
+                report(
+                    f"[yellow]--browser-claim skipped: --claim-choice already used all "
+                    f"{opts.max_claims} claims (--max-claims).[/]"
+                )
             else:
                 # With --membership-only the new Next.js library pages are
-                # enough; the old order list is only a shortcut.
+                # enough; the old order list is only a shortcut. Both claim
+                # phases share one --max-claims budget.
                 extra_rows, revealed = browser_claim(
-                    context, api.orders if api else [], opts, report, confirm
+                    context,
+                    api.orders if api else [],
+                    replace(opts, max_claims=opts.max_claims - claims_used),
+                    report,
+                    confirm,
                 )
                 rows.extend(extra_rows)
                 # The Next.js path also returns keys revealed on earlier runs.
@@ -476,8 +488,12 @@ def claim_choice(
     opts: RunOptions,
     report: Report = _quiet,
     confirm: Confirm = _refuse,
-) -> list[GameKey]:
-    """Drive the Choice claim phase: confirm, claim, return GameKey rows."""
+) -> tuple[list[GameKey], int]:
+    """Drive the Choice claim phase: confirm, claim.
+
+    Returns the revealed rows and how many claims were tried, which count
+    against --max-claims for the browser phase that may follow.
+    """
     from humble_bundle_keys.choice import looks_like_choice_order, unclaimed_choice_tpks
 
     candidate_count = sum(
@@ -485,7 +501,7 @@ def claim_choice(
     )
     if candidate_count == 0:
         report("[yellow]--claim-choice: no unclaimed Choice games found.[/]")
-        return []
+        return [], 0
 
     cap = min(candidate_count, opts.max_claims)
     report(
@@ -501,7 +517,7 @@ def claim_choice(
         f"Claim up to {cap} Choice game(s)? Each claim consumes a Choice slot for that game."
     ):
         report("[yellow]Aborted by user.[/]")
-        return []
+        return [], 0
 
     claimer = ChoiceClaimer(
         context,
@@ -517,4 +533,4 @@ def claim_choice(
         f"{len(result.revealed_keys)} keys revealed, "
         f"{sum(1 for a in result.attempts if not a.success)} failures."
     )
-    return result.revealed_keys
+    return result.revealed_keys, len(result.attempts)

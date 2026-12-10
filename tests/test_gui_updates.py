@@ -65,10 +65,23 @@ def test_check_finds_a_newer_release_and_the_file(monkeypatch):
     assert r["url"] == f"{updates.REPO_URL}/releases/tag/v0.8.6"
 
 
-def test_check_names_no_file_the_release_lacks(monkeypatch):
+def test_check_waits_for_this_computers_download(monkeypatch):
     monkeypatch.setattr(updates, "package_suffix", lambda **kw: "linux-arm64.AppImage")
     r = updates.check("0.8.5", frozen=True, fetch=_release())
-    assert r["available"] is True and r["file"] is None
+    assert r["available"] is False and r["building"] is True and r["file"] is None
+    level, text = words.update_text(r)
+    assert level == "info" and "still being built" in text
+
+
+def test_check_waits_while_only_the_pypi_files_are_up(monkeypatch):
+    monkeypatch.setattr(updates, "package_suffix", lambda **kw: "macos-arm64.dmg")
+    wheel_only = _release(assets=["humble_bundle_keys-0.8.6-py3-none-any.whl"])
+    assert updates.check("0.8.5", frozen=True, fetch=wheel_only)["building"] is True
+
+
+def test_pip_installs_hear_of_a_release_at_once():
+    r = updates.check("0.8.5", frozen=False, fetch=_release(assets=[]))
+    assert r["available"] is True and "building" not in r
 
 
 def test_check_up_to_date_from_pip():

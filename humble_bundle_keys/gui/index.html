@@ -360,7 +360,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const S = { rows: [], status: "all", query: "", within: 30, sort: "title", dir: 1, busy: false, csv: "", task: null };
+const S = { rows: [], status: "all", query: "", within: 30, sort: "title", dir: 1, busy: false, asking: false, csv: "", task: null };
 const api = () => window.pywebview.api;
 
 window.hbk = {
@@ -381,8 +381,10 @@ window.hbk = {
 /* Menu bar commands (gui/menus.py). Each does what its button does. */
 hbk.command = (name) => {
   switch (name) {
-    case "open": if (!S.busy) $("open").click(); break;
-    case "export": if (!S.busy) $("export").click(); break;
+    // Not while a task runs or the reveal question is open: confirming it
+    // would then do nothing.
+    case "open": if (!S.busy && !S.asking) $("open").click(); break;
+    case "export": if (!S.busy && !S.asking) $("export").click(); break;
     case "about": showAbout(); break;
     case "updates": checkUpdates(true); break;
     case "report": api().report_problem(); break;
@@ -481,7 +483,10 @@ function setBusy(on, button, label) {
 
 /* Run one API call: busy state, elapsed time, and how it ended. */
 async function action(button, task, call, done) {
-  if (S.busy) return;
+  if (S.busy) {
+    hbk.log("Another task is still running. Try again when it has finished.", "warning");
+    return;
+  }
   setBusy(true, button, task.button);
   startTask(task.working);
   let r;
@@ -642,6 +647,7 @@ function renderTable() {
 function ask(prompt) {
   return new Promise((resolve) => {
     const d = $("confirm");
+    if (d.open) { resolve(false); return; }  // one question at a time
     $("confirm-h").textContent = prompt.title;
     $("confirm-body").textContent = prompt.body;
     $("confirm-yes").textContent = prompt.button;
@@ -654,13 +660,26 @@ function ask(prompt) {
   });
 }
 
+/* Ask before revealing; a second click while the question is open does nothing. */
+async function confirmReveal(getPrompt) {
+  if (S.busy || S.asking) return null;
+  S.asking = true;
+  try {
+    const prompt = await getPrompt();
+    if (!prompt.ok) { hbk.log(prompt.error, "warning"); return null; }
+    if (!(await ask(prompt))) { hbk.log("Cancelled. Nothing was revealed."); return null; }
+    return prompt;
+  } finally {
+    S.asking = false;
+  }
+}
+
 async function reveal(slug, button) {
-  if (S.busy) return;
+  if (S.busy || S.asking) return;
   if (slug === "__other") slug = $("month-other").value.trim();
   if (!slug) { hbk.log("Choose a month to reveal, or type one, like May 2025.", "warning"); $("month-other").focus(); return; }
-  const prompt = await api().reveal_prompt(slug);
-  if (!prompt.ok) { hbk.log(prompt.error, "warning"); return; }
-  if (!(await ask(prompt))) { hbk.log("Cancelled. Nothing was revealed."); return; }
+  const prompt = await confirmReveal(() => api().reveal_prompt(slug));
+  if (!prompt) return;
   const name = label(prompt.slug);
   await action(button || $("reveal"),
     { button: "Revealing…", working: `Revealing ${name} in the browser window`, failed: `Couldn't finish revealing ${name}.` },
@@ -683,10 +702,8 @@ async function openHumble(url) {
 }
 
 async function revealKey(url, button) {
-  if (S.busy) return;
-  const prompt = await api().reveal_key_prompt(url);
-  if (!prompt.ok) { hbk.log(prompt.error, "warning"); return; }
-  if (!(await ask(prompt))) { hbk.log("Cancelled. Nothing was revealed."); return; }
+  const prompt = await confirmReveal(() => api().reveal_key_prompt(url));
+  if (!prompt) return;
   const row = S.rows.find((r) => r.url === url);
   const name = row ? row.title : "the key";
   await action(button,
