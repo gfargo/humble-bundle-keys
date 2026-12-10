@@ -104,6 +104,7 @@ NO_BROWSER_BODY = (
 )
 
 BUSY = "Wait for the current task to finish, then try again."
+NOT_A_CSV = "Only a CSV file opens here. Drop a .csv file on the window, or click Open a CSV…"
 
 RELEASES_URL = "https://github.com/gfargo/humble-bundle-keys/releases/latest"
 

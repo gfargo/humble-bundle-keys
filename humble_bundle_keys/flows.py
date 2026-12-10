@@ -28,7 +28,6 @@ from humble_bundle_keys.browser_choice import BrowserChoiceClaimer, BrowserClaim
 from humble_bundle_keys.choice import ChoiceClaimer, ChoiceOptions
 from humble_bundle_keys.exporter import drop_repeats, merge_with_existing, write_csv
 from humble_bundle_keys.models import ExtractStats, GameKey
-from humble_bundle_keys.scraper import KeysScraper, ScrapeOptions
 
 Report = Callable[[str], None]
 Confirm = Callable[[str], bool]
@@ -57,17 +56,14 @@ def plain(message: str) -> str:
 class RunOptions:
     """Everything one run needs. Field defaults match the CLI's flag defaults."""
 
-    scraper: str = "auto"  # 'auto', 'api', 'library' or 'dom'
+    scraper: str = "auto"  # 'auto', 'api' or 'library'
     storage_state: Path = DEFAULT_STATE_PATH
     headless: bool = True
     no_interactive: bool = False
     force_login: bool = False
     dry_run: bool = False
     reveal_keys: bool = True
-    expand_bundles: bool = False
     polite_delay_ms: int = 800
-    max_pages: int | None = None
-    debug_dir: Path | None = None
     cache: bool = True
     cache_ttl_h: float = 6.0
     clear_cache: bool = False
@@ -82,7 +78,7 @@ class RunOptions:
     @property
     def will_mutate(self) -> bool:
         return not self.dry_run and (
-            self.reveal_keys or self.claim_choice or self.expand_bundles or self.browser_claim
+            self.reveal_keys or self.claim_choice or self.browser_claim
         )
 
 
@@ -123,13 +119,13 @@ def scan(
     context,
     mode: str,
     api_opts: ApiOptions,
-    scrape_opts: ScrapeOptions,
     report: Report = _quiet,
 ):
-    """Run the chosen scraper. ``mode`` is 'auto', 'api', 'library' or 'dom'.
+    """Run the chosen scraper. ``mode`` is 'auto', 'api' or 'library'.
 
-    'auto' tries the API first, then the redesigned library pages, then the
-    DOM scraper. 'api' and 'library' raise when their path fails.
+    'auto' tries the API first, then the redesigned library pages. Each mode
+    raises when its last path fails. (The old /home/keys page and its DOM
+    scraper went with Humble's November 2026 redesign.)
 
     Returns (rows, stats, api_scraper_or_none). The API scraper is returned
     when used (so callers can access ``.orders`` for the Choice claim flow);
@@ -171,17 +167,10 @@ def scan(
             )
             return rows, stats, None
         except LibraryUnavailable as e:
-            if mode == "library":
-                report(f"[red]Library path failed and --scraper=library:[/] {e}")
-                raise
-            report(
-                f"[yellow]Library path unavailable ({e}); falling back to DOM scraping.[/]"
-            )
+            report(f"[red]Couldn't read your library:[/] {e}")
+            raise
 
-    report("[cyan]Using DOM scraper...[/]")
-    dom = KeysScraper(context, scrape_opts)
-    rows, stats = dom.scrape()
-    return rows, stats, None
+    raise ValueError(f"unknown --scraper mode {mode!r}")
 
 
 def collect(
@@ -198,14 +187,6 @@ def collect(
     from humble_bundle_keys._orders_cache import OrderCache
 
     headless = effective_headless(opts, report)
-    scrape_opts = ScrapeOptions(
-        reveal_keys=opts.reveal_keys and not opts.dry_run,
-        expand_bundles=opts.expand_bundles and not opts.dry_run,
-        dry_run=opts.dry_run,
-        polite_delay_ms=opts.polite_delay_ms,
-        max_pages=opts.max_pages,
-        debug_dir=opts.debug_dir,
-    )
 
     # Order cache. Cuts ~2 minutes off a 195-order run on a warm cache.
     cache: OrderCache | None = None
@@ -226,7 +207,7 @@ def collect(
 
     browser, context = get_authenticated_context(playwright, auth_options(opts, headless))
     try:
-        rows, stats, api = scan(context, opts.scraper, api_opts, scrape_opts, report)
+        rows, stats, api = scan(context, opts.scraper, api_opts, report)
         claims_used = 0  # one --max-claims budget across both claim phases
 
         # Optional second phase: claim Humble Choice subscription games.

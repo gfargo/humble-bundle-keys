@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from humble_bundle_keys.scraper import KEY_PATTERN, PLATFORMS
+# The key shape diagnose redacts; the platform table the API path uses.
+from humble_bundle_keys.diagnose import KEY_PATTERN
+from humble_bundle_keys.platforms import PLATFORMS
 
 
 @pytest.mark.parametrize(

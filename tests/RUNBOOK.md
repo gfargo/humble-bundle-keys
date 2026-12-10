@@ -22,7 +22,7 @@ A real Chrome window will open. Log into Humble normally (including the
 2FA code if asked). The window closes itself once Humble reports a finished login.
 
 ```bash
-humble-bundle-keys --dry-run --max-pages 1 -vv
+humble-bundle-keys --dry-run -vv
 ```
 
 Expected outcome:
@@ -33,13 +33,13 @@ Expected outcome:
   - `Rows written` should be > 0
   - `Errors` should be 0 (or low and benign)
 
-If `Rows written` is 0, something is wrong with the row selector. Skip to
+If `Rows written` is 0, the library parsing has broken. Skip to
 Step 3 and send back the diagnose bundle.
 
-## Step 2 — try a couple more pages, still read-only
+## Step 2 — write a sample CSV, still read-only
 
 ```bash
-humble-bundle-keys --dry-run --max-pages 3 -v -o /tmp/sample.csv
+humble-bundle-keys --dry-run -v -o /tmp/sample.csv
 ```
 
 Then open `/tmp/sample.csv` and eyeball it. You're looking for:
@@ -93,15 +93,11 @@ humble-bundle-keys --merge -o ~/Documents/humble-bundle-keys.csv -v
 `--merge` means subsequent runs won't lose keys you've already revealed even
 if Humble's UI later hides them.
 
-Optional follow-up — auto-claim Humble Choice / monthly bundles via the
-"REDEEM ALL ON YOUR ACCOUNT" button:
+Optional follow-up — reveal one Humble Choice month's keys in the browser:
 
 ```bash
-humble-bundle-keys --expand-bundles --merge -o ~/Documents/humble-bundle-keys.csv -v
+humble-bundle-keys --browser-claim --membership-only may-2025 --merge -o ~/Documents/humble-bundle-keys.csv -v
 ```
-
-This is opt-in because some legacy Choice tiers require you to *pick* games
-manually rather than redeem all.
 
 ## Troubleshooting matrix
 
@@ -110,7 +106,7 @@ manually rather than redeem all.
 | `Auth error: Login appeared to succeed but /home/keys still redirects to login` | Region / age gate prompt blocking | Open keys page in normal browser, satisfy prompt, then `humble-bundle-keys logout` and re-run |
 | `Rows written: 0` | Row selector miss | Run `humble-bundle-keys diagnose` and share `safe-to-share.zip` |
 | `Rows written` looks right but `platform` is blank everywhere | Platform-icon selector miss | Same as above |
-| Lots of `Errors` in the summary, scraping continues | Per-row extractors throwing | Run with `-vv --debug-dir ./debug`; share contents of `./debug/` (after eyeballing for keys) |
+| Lots of `Errors` in the summary, scraping continues | Library entries in a shape the parser doesn't know | Run `humble-bundle-keys diagnose -v` and share `safe-to-share.zip` |
 | Browser window doesn't open | `playwright install chromium` missing | Re-run that command |
 | Session keeps expiring | Cookie tied to IP — VPN / network change | `humble-bundle-keys logout && humble-bundle-keys --force-login` |
 
@@ -119,8 +115,8 @@ manually rather than redeem all.
 When I receive a `safe-to-share.zip` I will:
 
 1. Extract the HTML pages and use them as fixtures in `tests/fixtures/`.
-2. Inspect what the row, key, redeem, and pagination selectors actually
-   match against and update them in `humble_bundle_keys/scraper.py`.
+2. Inspect what the library's search responses and Reveal button look like
+   and update the parsing in `humble_bundle_keys/nextjs_choice.py`.
 3. Inspect the captured `/api/v1/*.json` files to confirm or correct the
    field shapes the API scraper assumes (`humble_bundle_keys/api.py`).
 4. Add a `pytest` test that loads the fixture and asserts the expected
