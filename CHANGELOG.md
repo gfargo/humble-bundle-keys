@@ -5,6 +5,19 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Desktop app: a CSV dropped on the window opens, as with Open a CSV…. Anything else dropped there is refused with a note in Activity; it used to replace the app's page with the file.
+- Desktop app: the table's column headers are buttons, so the columns sort from the keyboard (Tab, then Enter or Space). Sorting ignores case and accents, reads numbers in titles as numbers ("Game 2" before "Game 10"), sorts Store by the name shown, and keeps rows with no deadline last in either direction.
+- Desktop app: screen readers hear when a task starts and how it ended, not the elapsed time every second.
+
+### Removed
+
+- The DOM scraper for Humble's old `/home/keys` page, which the November 2026 redesign took away. `--scraper auto` now stops with advice (run `diagnose`) when the library can't be read, instead of falling back to a page that no longer exists.
+- `--scraper dom` now stops with a message pointing at `--scraper library`. `--expand-bundles`, `--max-pages` and `--debug-dir` are hidden from `--help`. They are still accepted, print a note that they do nothing, and will be removed in a later version.
+
 ## [0.10.5] — 2026-12-10
 
 ### Fixed

@@ -345,6 +345,38 @@ class Api:
             return {"ok": False, "cancelled": True}
         return self._run(lambda: self._open(Path(paths[0])))
 
+    def open_dropped(self, path: str) -> dict[str, Any]:
+        """Open a CSV dropped on the window (the path comes from _on_drop)."""
+        p = Path(path)
+        if p.suffix.lower() != ".csv" or not p.is_file():
+            return {"ok": False, "error": words.NOT_A_CSV}
+        return self._run(lambda: self._open(p))
+
+    def _on_drop(self, event: dict[str, Any]) -> None:
+        """A file was dropped on the window: open the first CSV.
+
+        pywebview gives a dropped file's full path only to a handler on the
+        Python side, as ``pywebviewFullPath``. The page runs the open, so it
+        shows the busy state as the Open button does.
+        """
+        files = ((event or {}).get("dataTransfer") or {}).get("files") or []
+        paths = [f.get("pywebviewFullPath") for f in files if isinstance(f, dict)]
+        csvs = [p for p in paths if p and p.lower().endswith(".csv")]
+        if not csvs:
+            self.report(words.NOT_A_CSV, "warning")
+            return
+        self._js(f"window.hbk && window.hbk.openDropped({json.dumps(csvs[0])})")
+
+    def _watch_drops(self) -> None:
+        try:
+            from webview.dom import DOMEventHandler
+
+            self._window.dom.document.events.drop += DOMEventHandler(
+                self._on_drop, prevent_default=True
+            )
+        except Exception:  # an older pywebview: the page still blocks the drop
+            log.debug("Couldn't listen for dropped files", exc_info=True)
+
     def reveal_prompt(self, slug: str) -> dict[str, Any]:
         """What the page asks before revealing a month: title, body, button."""
         from humble_bundle_keys.nextjs_choice import slug_to_display
@@ -578,6 +610,7 @@ def run(debug: bool = False) -> int:
         background_color="#dfdedb",
     )
     api._window = window
+    window.events.loaded += api._watch_drops
     if log_file:
         log.debug("GUI run log: %s", log_file)
     webview.start(debug=debug, menu=app_menus(api._page_command))

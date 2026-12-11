@@ -182,10 +182,3 @@ def test_good_month_slug_passes_the_early_check(slug):
 
     assert slug_to_display(slug.strip("/")) is not None
 
-
-def test_dom_scraper_spots_the_redirect():
-    from humble_bundle_keys.scraper import _redirected_to_library
-
-    assert _redirected_to_library("https://www.humblebundle.com/home/library")
-    assert not _redirected_to_library("https://www.humblebundle.com/home/keys?page=2")
-    assert not _redirected_to_library("https://auth.humblebundle.com/login?flow=x")

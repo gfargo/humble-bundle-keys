@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for poking at this project. The most fragile parts of `humble-bundle-keys` are the DOM selectors (`humble_bundle_keys/scraper.py`, `humble_bundle_keys/browser_choice.py`) and the assumed shapes of Humble's undocumented JSON API (`humble_bundle_keys/api.py`). Both will eventually break when Humble redesigns something. The fastest path to a fix in those cases is a captured **diagnose bundle**, described below.
+Thanks for poking at this project. The most fragile parts of `humble-bundle-keys` are the library page parsing (`humble_bundle_keys/nextjs_choice.py`) and the membership page selectors (`humble_bundle_keys/browser_choice.py`) and the assumed shapes of Humble's undocumented JSON API (`humble_bundle_keys/api.py`). Both will eventually break when Humble redesigns something. The fastest path to a fix in those cases is a captured **diagnose bundle**, described below.
 
 ## Dev setup
 

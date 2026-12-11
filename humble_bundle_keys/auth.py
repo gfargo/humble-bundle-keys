@@ -24,7 +24,6 @@ session with Humble's login service (saved state only), then navigate to
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import subprocess
@@ -470,10 +469,3 @@ def get_authenticated_context(
     page.close()
     return browser, context
 
-
-def export_state_for_inspection(state_path: Path = DEFAULT_STATE_PATH) -> dict | None:
-    """Read and return the saved storage state, or None if missing."""
-    if not _state_exists(state_path):
-        return None
-    with state_path.open("r", encoding="utf-8") as f:
-        return json.load(f)

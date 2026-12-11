@@ -40,7 +40,7 @@ from playwright.sync_api import APIRequestContext, BrowserContext, Page
 from humble_bundle_keys._browser_fetch import post_form_in_browser
 from humble_bundle_keys._orders_cache import OrderCache
 from humble_bundle_keys.models import ExtractStats, GameKey
-from humble_bundle_keys.scraper import PLATFORMS  # reuse the platform normalisation
+from humble_bundle_keys.platforms import PLATFORMS
 
 # Page we keep open as a "browser context anchor" so POSTs can route through
 # the real Chrome stack (and bypass Cloudflare's bot detection on Playwright's
@@ -426,10 +426,7 @@ class ApiScraper:
             log.warning(msg)
             return None
 
-        try:
-            log.debug("reveal %s status=%s", tpk.get("human_name"), resp.status)
-        except Exception:
-            pass
+        log.debug("reveal %s status=%s", tpk.get("human_name"), resp.status)
 
         def _record_silent() -> None:
             self.stats.keys_silent_no_response += 1

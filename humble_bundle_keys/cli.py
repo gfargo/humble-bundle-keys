@@ -16,6 +16,7 @@ from rich.table import Table
 from humble_bundle_keys import __version__, flows
 from humble_bundle_keys.auth import DEFAULT_STATE_PATH, AuthError
 from humble_bundle_keys.diagnose import DiagnoseOptions, run_diagnose
+from humble_bundle_keys.nextjs_choice import LibraryUnavailable
 
 console = Console()
 
@@ -97,9 +98,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--expand-bundles",
         action="store_true",
-        help="Also click 'GET MY GAMES' and 'REDEEM ALL ON YOUR ACCOUNT' for "
-        "bundles still pending claim (e.g. Humble Choice). Off by default "
-        "because some bundles require manual game selection.",
+        help=argparse.SUPPRESS,  # drove the old keys page; does nothing since 0.10.6
     )
     p.add_argument(
         "--polite-delay-ms",
@@ -111,7 +110,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--max-pages",
         type=int,
         default=None,
-        help="Stop after N pages. Useful for debugging.",
+        help=argparse.SUPPRESS,  # the old keys page only; does nothing since 0.10.6
     )
     p.add_argument(
         "--merge",
@@ -123,7 +122,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--debug-dir",
         type=Path,
         default=None,
-        help="If set, save screenshots and HTML dumps here whenever scraping hits an error.",
+        help=argparse.SUPPRESS,  # the old keys page only; use `diagnose` instead
     )
     p.add_argument(
         "--no-cache",
@@ -149,15 +148,16 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--scraper",
+        # 'dom' is still accepted so old scripts get a clear message, not an
+        # argparse error; the page it scraped no longer exists.
         choices=["auto", "api", "library", "dom"],
         default="auto",
+        metavar="{auto,api,library}",
         help="Scraping strategy. 'auto' (default) tries the JSON API first, then "
-        "the redesigned /home/library pages (Humble's site since November 2026), "
-        "then DOM scraping of the old keys page. "
+        "the redesigned /home/library pages (Humble's site since November 2026). "
         "'api' forces API only (fails loud on unknown shape). "
         "'library' reads every key on the redesigned library pages; it never "
-        "reveals keys (use --browser-claim --membership-only for that). "
-        "'dom' forces DOM-only.",
+        "reveals keys (use --browser-claim --membership-only for that).",
     )
     p.add_argument(
         "--expiring-within",
@@ -685,6 +685,21 @@ def main(argv: list[str] | None = None) -> int:
                 f"--membership-only {args.membership_only!r} is not a month like "
                 "'may-2025' (month name, hyphen, four-digit year)."
             )
+    if args.scraper == "dom":
+        parser.error(
+            "--scraper dom read Humble's old keys page, which went away in the "
+            "November 2026 redesign. Use --scraper library (or leave --scraper out)."
+        )
+    for flag, used in (
+        ("--expand-bundles", args.expand_bundles),
+        ("--max-pages", args.max_pages is not None),
+        ("--debug-dir", args.debug_dir is not None),
+    ):
+        if used:
+            console.print(
+                f"[yellow]{flag} drove Humble's old keys page and no longer does anything; "
+                "it will be removed in a later version.[/]"
+            )
     log_file = _setup_logging(
         args.verbose,
         log_file=args.log_file,
@@ -701,10 +716,7 @@ def main(argv: list[str] | None = None) -> int:
         force_login=args.force_login,
         dry_run=args.dry_run,
         reveal_keys=args.reveal_keys,
-        expand_bundles=args.expand_bundles,
         polite_delay_ms=args.polite_delay_ms,
-        max_pages=args.max_pages,
-        debug_dir=args.debug_dir,
         cache=args.cache,
         cache_ttl_h=args.cache_ttl_h,
         clear_cache=args.clear_cache,
@@ -722,6 +734,13 @@ def main(argv: list[str] | None = None) -> int:
         except AuthError as e:
             console.print(f"[red]Auth error:[/] {e}")
             return 2
+        except LibraryUnavailable as e:
+            console.print(
+                f"[red]Couldn't read your library:[/] {e}\n"
+                "Run [cyan]humble-bundle-keys diagnose -v[/] and attach safe-to-share.zip "
+                "to an issue."
+            )
+            return 1
 
     rows, n_written = flows.export(result.rows, args.output, merge=args.merge)
     stats = result.stats

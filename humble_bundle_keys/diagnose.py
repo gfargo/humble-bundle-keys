@@ -85,7 +85,7 @@ KEYS_URL = "https://www.humblebundle.com/home/keys"
 LIBRARY_URL = "https://www.humblebundle.com/home/library"
 LIBRARY_CONTENT_URL = "https://www.humblebundle.com/home/library/content/"
 
-# Same shape as scraper.KEY_PATTERN but anchored as a word boundary on both sides.
+# A Steam-style XXXXX-XXXXX-XXXXX key, or a 12-25 character block of capitals and digits.
 KEY_PATTERN = re.compile(
     r"\b([A-Z0-9]{4,8}(?:-[A-Z0-9]{4,8}){1,4}|[A-Z0-9]{12,25})\b"
 )
