@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from humble_bundle_keys.auth import AuthError, NoBrowserError
-from humble_bundle_keys.expiry import EXPIRED, REVEALED, UNREVEALED
+from humble_bundle_keys.expiry import EXPIRED, REVEALED, UNAVAILABLE, UNREVEALED
 
 SIGN_IN_HANDOFF = (
     "A browser window will open: sign in to Humble there, including your 2FA "
@@ -198,7 +198,7 @@ def key_split(statuses: Iterable[str]) -> str:
     counts = Counter(statuses)
     parts = [
         f"{counts[status]} {status}"
-        for status in (REVEALED, UNREVEALED, EXPIRED)
+        for status in (REVEALED, UNREVEALED, EXPIRED, UNAVAILABLE)
         if counts[status]
     ]
     return (", ".join(parts) + ".") if parts else "No keys."
@@ -350,15 +350,37 @@ def reveal_all_nothing(stuck: int = 0) -> str:
     )
 
 
-def reveal_all_summary(revealed: int, failed: int, total: int) -> str:
-    """How a Reveal all run ended, for the Activity log (Rich markup)."""
+def reveal_all_summary(
+    revealed: int,
+    failed: int,
+    total: int,
+    unavailable: int = 0,
+    out_of_stock: list[str] | None = None,
+) -> str:
+    """How a Reveal all run ended, for the Activity log (Rich markup).
+
+    ``failed`` counts every key not revealed, including the ``unavailable``
+    ones (gone from Humble) and the ``out_of_stock`` titles.
+    """
+    out_of_stock = out_of_stock or []
     if not revealed and not failed:
         return "No keys were revealed."
     color = "green" if revealed else "yellow"
     line = f"[{color}]Revealed {revealed} of {_n(total, 'key')}.[/]"
-    if failed:
+    if unavailable:
         line += (
-            f" {_n(failed, 'key')} couldn't be revealed: see the lines above for "
+            f" {_n(unavailable, 'key')} {'is' if unavailable == 1 else 'are'} no longer "
+            "on Humble (page not found) and now show as Unavailable."
+        )
+    if out_of_stock:
+        line += (
+            f" Humble is out of stock for {', '.join(out_of_stock)}: try "
+            f"{'it' if len(out_of_stock) == 1 else 'them'} again later."
+        )
+    other = failed - unavailable - len(out_of_stock)
+    if other:
+        line += (
+            f" {_n(other, 'other key')} couldn't be revealed: see the lines above for "
             "each one. You can reveal those on humblebundle.com instead."
         )
     return line

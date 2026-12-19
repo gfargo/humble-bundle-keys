@@ -23,6 +23,11 @@ from humble_bundle_keys.models import GameKey
 REVEALED = "revealed"
 UNREVEALED = "unrevealed"
 EXPIRED = "expired"
+# Never revealed, and Humble's page for it says "page not found": Humble has
+# withdrawn the entry, though the library list may still show it. Set by a
+# reveal that found it gone; the next export, which re-reads the list, clears
+# it (and a later reveal marks it again if it's still gone).
+UNAVAILABLE = "unavailable"
 
 _MONTHS = {
     name: number
@@ -77,7 +82,8 @@ def parse_deadline(text: str) -> datetime | None:
 
 
 def key_status(row: GameKey, now: datetime | None = None) -> str:
-    """'revealed', 'expired' (never revealed, past its deadline) or 'unrevealed'.
+    """'revealed', 'expired' (never revealed, past its deadline), 'unavailable'
+    (see UNAVAILABLE) or 'unrevealed'.
 
     A revealed key stays 'revealed' after its deadline: the key is in the CSV.
     """
@@ -85,6 +91,8 @@ def key_status(row: GameKey, now: datetime | None = None) -> str:
         return REVEALED
     if row.key_status == EXPIRED or "expired" in (row.redemption_deadline or "").lower():
         return EXPIRED
+    if row.key_status == UNAVAILABLE:
+        return UNAVAILABLE
     deadline = parse_deadline(row.redemption_deadline)
     if deadline is not None and deadline <= (now or datetime.now(timezone.utc)):
         return EXPIRED

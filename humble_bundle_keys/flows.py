@@ -276,38 +276,67 @@ def reveal_one(context, row: GameKey, report: Report = _quiet) -> GameKey | None
 
     Only rows from the redesigned library pages link to their own entry, so
     only those can be revealed one at a time. Returns None if nothing was
-    revealed.
+    revealed. :func:`reveal_one_result` also says why.
     """
-    from humble_bundle_keys.nextjs_choice import is_content_url
-    from humble_bundle_keys.nextjs_choice import reveal_one as _reveal_one
+    return reveal_one_result(context, row, report)[0]
 
-    if not is_content_url(row.humble_url):
+
+def reveal_one_result(
+    context, row: GameKey, report: Report = _quiet
+) -> tuple[GameKey | None, str]:
+    """:func:`reveal_one`, plus why nothing was revealed: "" on success, else
+    ``nextjs_choice.GONE``, ``OUT_OF_STOCK``, ``NO_BUTTON``, or "old_row" for a
+    row that doesn't link to its own library page."""
+    from humble_bundle_keys import nextjs_choice
+
+    if not nextjs_choice.is_content_url(row.humble_url):
         report(
             f"[yellow]{row.game_title} can't be revealed on its own:[/] this row doesn't "
             "link to its page in your Humble library. Export your keys again, then try."
         )
-        return None
+        return None, "old_row"
     report(f"Revealing {row.game_title} ({row.bundle_name or 'Humble'})...")
-    state = _reveal_one(context, row.humble_url)
+    state, reason = nextjs_choice.reveal_one_detailed(context, row.humble_url)
     if state is None:
-        report(
-            f"[red]Couldn't reveal {row.game_title}.[/] Humble's page had no reveal button "
-            "this app recognised. You can reveal it on humblebundle.com instead."
-        )
-        return None
+        report(_why_not(row.game_title, reason))
+        return None, reason
     return replace(
         row,
         key=state.key,
         redeemed_on_humble=True,
         redemption_deadline=row.redemption_deadline or state.deadline,
         key_status="",
+    ), ""
+
+
+def _why_not(title: str, reason: str) -> str:
+    """The Activity line for a key that wasn't revealed, by reason."""
+    from humble_bundle_keys import nextjs_choice
+
+    if reason == nextjs_choice.GONE:
+        return (
+            f"[yellow]{title} isn't in your Humble library any more:[/] its page says "
+            "'page not found', though the library list still shows it. Humble does this "
+            "when it withdraws a game. It's marked Unavailable, so it won't be tried "
+            "again until your next export."
+        )
+    if reason == nextjs_choice.OUT_OF_STOCK:
+        return (
+            f"[yellow]Humble is out of keys for {title} right now.[/] Humble says it "
+            "emails you when the game is back in stock. Try again then."
+        )
+    return (
+        f"[red]Couldn't reveal {title}.[/] Humble's page had no reveal button "
+        "this app recognised. You can reveal it on humblebundle.com instead."
     )
 
 
 @dataclass
 class RevealManyResult:
     revealed: list[GameKey] = field(default_factory=list)
-    failed: int = 0
+    failed: int = 0  # every key not revealed, including the two lists below
+    unavailable: list[GameKey] = field(default_factory=list)  # Humble: page not found
+    out_of_stock: list[GameKey] = field(default_factory=list)
     stopped: bool = False  # should_stop asked to end early
     gave_up: bool = False  # too many errors in a row
 
@@ -318,6 +347,7 @@ def reveal_many(
     *,
     report: Report = _quiet,
     on_revealed: Callable[[GameKey, GameKey], None] = lambda old, new: None,
+    on_unavailable: Callable[[GameKey], None] = lambda row: None,
     should_stop: Callable[[], bool] = lambda: False,
     delay_s: float = 3.0,
     max_errors_in_a_row: int = 3,
@@ -327,11 +357,15 @@ def reveal_many(
 
     ``on_revealed(old_row, new_row)`` runs after each key, so the caller can
     save it straight away: a run stopped half way keeps what it revealed.
+    ``on_unavailable(row)`` runs for a key whose page Humble says is gone, so
+    the caller can mark it and stop offering it.
     ``should_stop()`` is checked before each key. A key that can't be
     revealed is counted and skipped; ``max_errors_in_a_row`` exceptions in a
     row (the sign-in expired, the window was closed) end the run.
     """
     import time
+
+    from humble_bundle_keys import nextjs_choice
 
     sleep = sleep or time.sleep
     out = RevealManyResult()
@@ -349,7 +383,7 @@ def reveal_many(
             sleep(delay_s)  # be polite to Humble between pages
         report(f"Key {i} of {total}:")
         try:
-            new = reveal_one(context, row, report=report)
+            new, reason = reveal_one_result(context, row, report=report)
         except Exception as exc:
             errors_in_a_row += 1
             out.failed += 1
@@ -366,6 +400,11 @@ def reveal_many(
         errors_in_a_row = 0
         if new is None:
             out.failed += 1
+            if reason == nextjs_choice.GONE:
+                out.unavailable.append(row)
+                on_unavailable(row)
+            elif reason == nextjs_choice.OUT_OF_STOCK:
+                out.out_of_stock.append(row)
             continue
         out.revealed.append(new)
         on_revealed(row, new)

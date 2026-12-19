@@ -11,6 +11,15 @@ from humble_bundle_keys.models import GameKey
 from humble_bundle_keys.nextjs_choice import CONTENT_URL, ItemState
 
 
+def _patch_reveal(monkeypatch, fake):
+    """Stand in for Humble: ``fake(context, url)`` returns an ItemState or None."""
+    def detailed(context, url):
+        state = fake(context, url)
+        return state, "" if state else nextjs_choice.NO_BUTTON
+    monkeypatch.setattr(nextjs_choice, "reveal_one_detailed", detailed)
+
+
+
 def _row(title: str, key: str = "", deadline: str = "", url: str | None = None) -> GameKey:
     return GameKey(
         title, "steam", key, "May 2025 Humble Choice",
@@ -37,9 +46,7 @@ def _fake_reveal(keys: dict[str, object]):
 
 
 def test_reveal_many_saves_each_key_and_skips_failures(monkeypatch):
-    monkeypatch.setattr(
-        nextjs_choice, "reveal_one", _fake_reveal({"a": "KEY-A", "b": None, "c": "KEY-C"})
-    )
+    _patch_reveal(monkeypatch, _fake_reveal({"a": "KEY-A", "b": None, "c": "KEY-C"}))
     saved: list[tuple[str, str]] = []
     pauses: list[float] = []
 
@@ -56,7 +63,7 @@ def test_reveal_many_saves_each_key_and_skips_failures(monkeypatch):
 
 
 def test_reveal_many_stops_when_asked(monkeypatch):
-    monkeypatch.setattr(nextjs_choice, "reveal_one", _fake_reveal({"a": "KEY-A", "b": "KEY-B"}))
+    _patch_reveal(monkeypatch, _fake_reveal({"a": "KEY-A", "b": "KEY-B"}))
     asked = iter([False, True])
     reports: list[str] = []
 
@@ -71,10 +78,8 @@ def test_reveal_many_stops_when_asked(monkeypatch):
 
 def test_reveal_many_gives_up_after_errors_in_a_row(monkeypatch):
     boom = RuntimeError("Target page, context or browser has been closed")
-    monkeypatch.setattr(
-        nextjs_choice, "reveal_one",
-        _fake_reveal({"a": boom, "b": "KEY-B", "c": boom, "d": boom, "e": boom, "f": "KEY-F"}),
-    )
+    answers = {"a": boom, "b": "KEY-B", "c": boom, "d": boom, "e": boom, "f": "KEY-F"}
+    _patch_reveal(monkeypatch, _fake_reveal(answers))
     rows = [_row(t) for t in "ABCDEF"]
 
     result = flows.reveal_many(object(), rows, sleep=lambda s: None)
@@ -157,9 +162,7 @@ def test_prompt_counts_only_keys_it_can_reveal(api):
 
 
 def test_nothing_happens_until_confirmed(api, monkeypatch):
-    monkeypatch.setattr(
-        nextjs_choice, "reveal_one", lambda context, url: pytest.fail("opened Humble")
-    )
+    _patch_reveal(monkeypatch, lambda context, url: pytest.fail("opened Humble"))
     api._rows = [_row("A")]
     assert api.reveal_all()["cancelled"] is True
 
@@ -179,7 +182,7 @@ def test_reveal_all_saves_as_it_goes_soonest_first_and_caps_at_the_count(
         order.append(name)
         return _state(name, f"KEY-{name.upper()}")
 
-    monkeypatch.setattr(nextjs_choice, "reveal_one", reveal)
+    _patch_reveal(monkeypatch, reveal)
     api._rows = [
         _row("Late", deadline="2027-06-01"),
         _row("Soon", deadline="2027-01-05"),
@@ -204,7 +207,7 @@ def test_stop_ends_the_run_and_keeps_what_was_revealed(api, monkeypatch, tmp_pat
         api.stop_reveal()  # the reader clicks Stop while the first key is revealing
         return _state(url, "KEY-1")
 
-    monkeypatch.setattr(nextjs_choice, "reveal_one", reveal)
+    _patch_reveal(monkeypatch, reveal)
     api._rows = [_row("A"), _row("B")]
 
     r = api.reveal_all(confirmed=True, count=2)
