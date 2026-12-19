@@ -248,6 +248,8 @@
   <div class="toolbar">
     <button class="primary" id="export">Export my keys</button>
     <button id="open">Open a CSV…</button>
+    <button id="reveal-all" disabled>Reveal all unrevealed…</button>
+    <button id="stop" hidden>Stop</button>
     <span class="state" id="state"></span>
     <span class="sr-only" id="announce" role="status"></span>
   </div>
@@ -398,6 +400,7 @@ hbk.command = (name) => {
     // would then do nothing.
     case "open": if (!S.busy && !S.asking) $("open").click(); break;
     case "export": if (!S.busy && !S.asking) $("export").click(); break;
+    case "reveal-all": if (!S.busy && !S.asking) revealAll(); break;
     case "about": showAbout(); break;
     case "updates": checkUpdates(true); break;
     case "report": api().report_problem(); break;
@@ -491,7 +494,8 @@ function setBusy(on, button, label) {
   S.busy = on;
   $("busy-bar").hidden = !on;
   $("busy-bar").classList.toggle("on", on);
-  for (const b of document.querySelectorAll("#export, #open, #sign-in, #sign-out, #reveal, .reveal-month, .reveal-key, .empty-state button")) b.disabled = on;
+  for (const b of document.querySelectorAll("#export, #open, #sign-in, #sign-out, #reveal, #reveal-all, .reveal-month, .reveal-key, .empty-state button")) b.disabled = on;
+  if (!on) renderRevealAll();
   if (button) {
     if (on) { button.dataset.label = button.textContent; button.textContent = label; }
     else if (button.dataset.label) button.textContent = button.dataset.label;
@@ -543,6 +547,7 @@ function setRows(r) {
 }
 
 function render() {
+  renderRevealAll();
   renderExpiring();
   renderMonths();
   renderTable();
@@ -575,6 +580,17 @@ function renderExpiring() {
     b.disabled = S.busy;
     b.onclick = () => reveal(b.dataset.month, b);
   }
+}
+
+/* The toolbar's Reveal all button says how many keys it would reveal. */
+function renderRevealAll() {
+  const b = $("reveal-all");
+  const n = S.rows.filter((r) => r.revealable).length;
+  const stuck = S.rows.filter((r) => r.status === "unrevealed" && !r.revealable).length;
+  b.textContent = n ? `Reveal all ${n} unrevealed…` : "Reveal all unrevealed…";
+  // With only rows it can't reach, a click still says why (export again).
+  b.disabled = S.busy || (!n && !stuck);
+  b.title = n || stuck ? "" : "No unrevealed keys in the table";
 }
 
 function renderMonths() {
@@ -743,6 +759,30 @@ async function revealKey(url, button) {
       : `<b>${esc(r.title)} wasn't revealed.</b> See Activity for why.`);
 }
 
+/* Every unrevealed key: ask, then reveal them one by one, with Stop showing. */
+async function revealAll() {
+  const prompt = await confirmReveal(() => api().reveal_all_prompt());
+  if (!prompt) return;
+  const stop = $("stop");
+  stop.hidden = false;
+  stop.disabled = false;
+  stop.textContent = "Stop";
+  try {
+    await action($("reveal-all"),
+      { button: "Revealing…", working: `Revealing ${plural(prompt.count, "key")} in the browser window`, failed: "Reveal all didn't finish." },
+      () => api().reveal_all(true, prompt.count),
+      (r) => {
+        const saved = r.revealed && S.csv ? " Saved to your CSV." : "";
+        const failed = r.failed ? ` ${plural(r.failed, "key")} couldn't be revealed; see Activity.` : "";
+        if (r.stopped) return `<b>Stopped. Revealed ${plural(r.revealed, "key")}.</b>${saved}`;
+        if (r.gave_up) return `<b>Stopped after repeated errors. Revealed ${plural(r.revealed, "key")}.</b>${saved} See Activity.`;
+        return `<b>Revealed ${plural(r.revealed, "key")}.</b>${saved}${failed}`;
+      });
+  } finally {
+    stop.hidden = true;
+  }
+}
+
 function wire() {
   $("sign-in").onclick = (e) => action(e.target,
     { button: "Waiting for sign-in…", working: "Waiting for you to sign in to Humble", failed: "Not signed in." },
@@ -761,6 +801,12 @@ function wire() {
   $("open").onclick = (e) => action(e.target, { button: "Opening…", working: "Opening the CSV", failed: "Couldn't open that file." },
     () => api().open_csv());
   $("reveal").onclick = () => reveal($("month").value);
+  $("reveal-all").onclick = () => revealAll();
+  $("stop").onclick = () => {
+    $("stop").disabled = true;
+    $("stop").textContent = "Stopping…";
+    api().stop_reveal();
+  };
   $("rows").onclick = (e) => {
     const b = e.target.closest(".reveal-key");
     if (b) revealKey(b.dataset.url, b);

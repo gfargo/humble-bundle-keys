@@ -32,7 +32,7 @@ from humble_bundle_keys.auth import (
     NoBrowserError,
     get_authenticated_context,
 )
-from humble_bundle_keys.expiry import key_status
+from humble_bundle_keys.expiry import key_status, parse_deadline
 from humble_bundle_keys.exporter import drop_repeats, read_csv
 from humble_bundle_keys.gui import updates, words
 from humble_bundle_keys.gui.machine import under_rosetta
@@ -74,6 +74,8 @@ class Api:
         self._rows: list[GameKey] = []
         self._csv_path: Path | None = None
         self._busy = threading.Lock()
+        # Set by stop_reveal; reveal_all checks it before each key.
+        self._stop = threading.Event()
         self._last_update: dict[str, Any] | None = None
         self.log_file: Path | None = None
         self._settings = self._load_settings()
@@ -484,6 +486,106 @@ class Api:
             return {**out, **self._save(rows, target)}
 
         return self._run(work)
+
+    def reveal_all_prompt(self) -> dict[str, Any]:
+        """What the page asks before revealing every unrevealed key."""
+        targets, stuck = self._reveal_all_targets()
+        if not targets:
+            return {"ok": False, "error": words.reveal_all_nothing(stuck)}
+        title, body, button = words.reveal_all_confirm(len(targets), stuck)
+        return {
+            "ok": True, "count": len(targets), "title": title, "body": body, "button": button,
+        }
+
+    def reveal_all(self, confirmed: bool = False, count: int = 0) -> dict[str, Any]:
+        """Reveal every unrevealed key in the table, once the page has asked.
+
+        ``count`` is the number the page asked about: never reveal more, even
+        if the table changed in between. Each key is saved to the CSV as soon
+        as it's revealed, so stopping (or a crash) loses nothing.
+        """
+        if not confirmed:
+            return {"ok": False, "cancelled": True}
+
+        def work():
+            targets, _ = self._reveal_all_targets()
+            if count:
+                targets = targets[:count]
+            if not targets:
+                return {"revealed": 0, "failed": 0, "stopped": False, **self._table()}
+            target = self._csv_path or self._ask_save_path()
+            if target is None:
+                self.report(
+                    "[yellow]Nothing was revealed:[/] choose a file to save the keys in first."
+                )
+                return {"ok": False, "cancelled": True}
+            self._stop.clear()
+
+            def keep(old: GameKey, new: GameKey) -> None:
+                # By URL: each save returns new row objects, and copies of
+                # one game each have their own library page.
+                rows = [new if r.humble_url == old.humble_url else r for r in self._rows]
+                # Merge into the file after every key; see the docstring.
+                self._rows, _ = flows.export(rows, target, merge=True)
+                self._remember(target)
+
+            self.report(
+                f"Revealing {len(targets)} keys, one at a time. Each one is saved to "
+                f"{target} as soon as it's revealed. Click Stop to end after the current key."
+            )
+            opts = flows.RunOptions(storage_state=DEFAULT_STATE_PATH, headless=False)
+            with sync_playwright() as p:
+                # Humble's WAF rejects reveals from a headless browser.
+                browser, context = get_authenticated_context(
+                    p, flows.auth_options(opts, headless=False)
+                )
+                try:
+                    result = flows.reveal_many(
+                        context,
+                        targets,
+                        report=self.report,
+                        on_revealed=keep,
+                        should_stop=self._stop.is_set,
+                        delay_s=3.0,
+                    )
+                finally:
+                    context.close()
+                    browser.close()
+            self.report(
+                words.reveal_all_summary(len(result.revealed), result.failed, len(targets))
+            )
+            out = {
+                "revealed": len(result.revealed),
+                "failed": result.failed,
+                "stopped": result.stopped,
+                "gave_up": result.gave_up,
+            }
+            if result.revealed:
+                return {**out, **self._save(self._rows, target)}
+            return {**out, **self._table()}
+
+        return self._run(work)
+
+    def stop_reveal(self) -> dict[str, Any]:
+        """Ask a running Reveal all to stop after the key it's on."""
+        self._stop.set()
+        self.report("Stopping after the current key...")
+        return {"ok": True}
+
+    def _reveal_all_targets(self) -> tuple[list[GameKey], int]:
+        """(rows Reveal all would reveal, unrevealed rows it can't reach)."""
+        now = datetime.now(timezone.utc)
+        targets, stuck = [], 0
+        for row in self._rows:
+            info = row_json(row, now)
+            if info["revealable"]:
+                targets.append(row)
+            elif info["status"] == "unrevealed":
+                stuck += 1
+        # The keys that run out first go first, in case the run is stopped.
+        targets.sort(key=lambda r: (parse_deadline(r.redemption_deadline) is None,
+                                    parse_deadline(r.redemption_deadline) or now))
+        return targets, stuck
 
     def _revealable(self, url: str) -> GameKey | str:
         """The loaded row at ``url`` if it can be revealed, else why not."""

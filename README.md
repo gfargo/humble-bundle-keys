@@ -56,7 +56,9 @@ After the run, your CSV is at `./humble-bundle-keys.csv` and a full DEBUG-level 
 
 A small window for the common jobs: sign in, export every key to a CSV, see
 which unrevealed keys are close to their reveal deadline, and (after a
-confirmation) reveal a single key or one Humble Choice month. A game's title
+confirmation) reveal a single key, one Humble Choice month, or every
+unrevealed key at once (Reveal all, which saves each key as it goes and can be
+stopped at any time). A game's title
 opens its page on humblebundle.com (↗), and a game Humble lists more than once
 in a bundle is labelled "copy 1 of 2", "copy 2 of 2" so each copy stays its
 own entry. Everything else stays in the CLI.
