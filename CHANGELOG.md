@@ -5,6 +5,12 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Desktop app: **Reveal all unrevealed…** in the toolbar (and File > Reveal All Unrevealed Keys…) reveals every unrevealed key in the table, from every bundle and Choice month, in one browser window. The button shows how many keys it will reveal, and the app asks first, with the count and roughly how long it will take. Keys that expire soonest go first. Each key is saved to the CSV as soon as it's revealed, so **Stop** (or a closed window) keeps everything revealed so far. A key that can't be revealed is skipped and reported; three errors in a row (an expired sign-in, say) end the run. Rows from an old CSV that don't link to their own library page are counted but skipped, with a note to export again.
+
 ## [0.10.6] — 2026-12-10
 
 ### Changed

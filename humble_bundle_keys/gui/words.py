@@ -293,3 +293,72 @@ def reveal_key_confirm(title: str, bundle: str, copy: str = "") -> tuple[str, st
         "then added to your CSV."
     )
     return f"Reveal {title}{which}?", body, "Reveal key"
+
+
+# Each key takes a page load, the click and a wait for the key, plus the
+# pause between keys: about 15 seconds.
+SECONDS_PER_KEY = 15
+
+
+def _about(seconds: int) -> str:
+    minutes = round(seconds / 60)
+    if minutes < 2:
+        return "about a minute"
+    if minutes < 90:
+        return f"about {minutes} minutes"
+    hours = minutes / 60
+    return f"about {hours:.0f} hours" if hours >= 2 else "about an hour and a half"
+
+
+def reveal_all_confirm(count: int, stuck: int = 0) -> tuple[str, str, str]:
+    """Title, body and confirm-button label for revealing every unrevealed key.
+
+    ``stuck`` counts unrevealed rows the app can't reveal (old CSV rows that
+    don't link to their own library page).
+    """
+    body = (
+        f"This reveals {_n(count, 'unrevealed key')} on Humble, from every bundle and "
+        "Choice month in the table. Once a key is shown, Humble counts that game "
+        "as claimed.\n\n"
+        "A browser window opens and works through the keys one at a time, starting "
+        f"with the ones that expire soonest. That takes {_about(count * SECONDS_PER_KEY)}. "
+        "Leave the window open until it closes by itself. Each key is saved to "
+        "your CSV as soon as it's revealed, and you can click Stop at any time."
+    )
+    if stuck:
+        body += (
+            f"\n\n{_n(stuck, 'other unrevealed key')} can't be revealed from here because "
+            f"{'its row doesn' if stuck == 1 else 'their rows don'}'t link to "
+            f"{'its' if stuck == 1 else 'their'} library page. Export your keys again "
+            "to include them."
+        )
+    return f"Reveal all {_n(count, 'unrevealed key')}?", body, f"Reveal {_n(count, 'key')}"
+
+
+def reveal_all_nothing(stuck: int = 0) -> str:
+    """Why Reveal all has nothing to do."""
+    if stuck:
+        return (
+            f"{_n(stuck, 'key')} {'is' if stuck == 1 else 'are'} unrevealed, but "
+            f"{'its row doesn' if stuck == 1 else 'their rows don'}'t link to "
+            f"{'its' if stuck == 1 else 'their'} library page. Click Export my keys, then "
+            "try again."
+        )
+    return (
+        "There are no unrevealed keys in the table. Click Export my keys to read "
+        "your library first, or open your CSV."
+    )
+
+
+def reveal_all_summary(revealed: int, failed: int, total: int) -> str:
+    """How a Reveal all run ended, for the Activity log (Rich markup)."""
+    if not revealed and not failed:
+        return "No keys were revealed."
+    color = "green" if revealed else "yellow"
+    line = f"[{color}]Revealed {revealed} of {_n(total, 'key')}.[/]"
+    if failed:
+        line += (
+            f" {_n(failed, 'key')} couldn't be revealed: see the lines above for "
+            "each one. You can reveal those on humblebundle.com instead."
+        )
+    return line

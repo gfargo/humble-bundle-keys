@@ -304,6 +304,74 @@ def reveal_one(context, row: GameKey, report: Report = _quiet) -> GameKey | None
     )
 
 
+@dataclass
+class RevealManyResult:
+    revealed: list[GameKey] = field(default_factory=list)
+    failed: int = 0
+    stopped: bool = False  # should_stop asked to end early
+    gave_up: bool = False  # too many errors in a row
+
+
+def reveal_many(
+    context,
+    rows: list[GameKey],
+    *,
+    report: Report = _quiet,
+    on_revealed: Callable[[GameKey, GameKey], None] = lambda old, new: None,
+    should_stop: Callable[[], bool] = lambda: False,
+    delay_s: float = 3.0,
+    max_errors_in_a_row: int = 3,
+    sleep: Callable[[float], None] | None = None,
+) -> RevealManyResult:
+    """Reveal each row's key, one library page at a time, in one browser session.
+
+    ``on_revealed(old_row, new_row)`` runs after each key, so the caller can
+    save it straight away: a run stopped half way keeps what it revealed.
+    ``should_stop()`` is checked before each key. A key that can't be
+    revealed is counted and skipped; ``max_errors_in_a_row`` exceptions in a
+    row (the sign-in expired, the window was closed) end the run.
+    """
+    import time
+
+    sleep = sleep or time.sleep
+    out = RevealManyResult()
+    errors_in_a_row = 0
+    total = len(rows)
+    for i, row in enumerate(rows, 1):
+        if should_stop():
+            out.stopped = True
+            report(
+                f"[yellow]Stopped after {len(out.revealed)} of {total} keys.[/] "
+                "The keys revealed so far are saved."
+            )
+            break
+        if i > 1 and delay_s:
+            sleep(delay_s)  # be polite to Humble between pages
+        report(f"Key {i} of {total}:")
+        try:
+            new = reveal_one(context, row, report=report)
+        except Exception as exc:
+            errors_in_a_row += 1
+            out.failed += 1
+            report(f"[red]Couldn't reveal {row.game_title}:[/] {str(exc)[:160]}")
+            if errors_in_a_row >= max_errors_in_a_row:
+                out.gave_up = True
+                report(
+                    f"[red]Stopped after {errors_in_a_row} errors in a row.[/] "
+                    "Check that you're still signed in, then try again: keys "
+                    "already revealed are saved and won't be revealed twice."
+                )
+                break
+            continue
+        errors_in_a_row = 0
+        if new is None:
+            out.failed += 1
+            continue
+        out.revealed.append(new)
+        on_revealed(row, new)
+    return out
+
+
 def claim_month(
     context,
     opts: RunOptions,

@@ -17,7 +17,15 @@ from webview.menu import Menu, MenuAction, MenuSeparator
 
 # (menu title, [(item title, command) or None for a separator])
 MENUS: list[tuple[str, list[tuple[str, str] | None]]] = [
-    ("File", [("Open a CSV…", "open"), ("Export My Keys…", "export")]),
+    (
+        "File",
+        [
+            ("Open a CSV…", "open"),
+            ("Export My Keys…", "export"),
+            None,
+            ("Reveal All Unrevealed Keys…", "reveal-all"),
+        ],
+    ),
     (
         "Help",
         [
