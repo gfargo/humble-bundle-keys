@@ -45,6 +45,13 @@ MONTH_NAMES = [
 REVEAL_LABEL = re.compile(r"\b(reveal|show key|get key|claim)\b", re.IGNORECASE)
 KEY_PATTERN = re.compile(r"[A-Z0-9]{4,5}-[A-Z0-9]{4,5}-[A-Z0-9]{4,5}")
 
+# Why a reveal didn't produce a key (reveal_one_detailed, claim_month).
+GONE = "gone"  # Humble says the entry's page can't be found: withdrawn
+OUT_OF_STOCK = "out_of_stock"  # Humble's "Unable to Redeem ... out of stock"
+NO_BUTTON = "no_button"  # anything else: no Reveal button we recognise
+_OUT_OF_STOCK = re.compile(r"out of stock|unable to redeem", re.IGNORECASE)
+_NOT_FOUND = ("cannot be found", "can't be found")
+
 
 @dataclass
 class MonthItem:
@@ -560,8 +567,15 @@ def list_library_items(context: BrowserContext) -> list[MonthItem]:
     return items
 
 
-def _row(item: MonthItem, key: str = "", redeemed_at: str = "") -> GameKey:
+def _row(
+    item: MonthItem, key: str = "", redeemed_at: str = "", unavailable: bool = False
+) -> GameKey:
     key = key or item.key
+    status = ""
+    if not key and item.expired:
+        status = "expired"
+    elif not key and unavailable:
+        status = "unavailable"
     return GameKey(
         game_title=item.title,
         platform=item.platform,
@@ -572,7 +586,7 @@ def _row(item: MonthItem, key: str = "", redeemed_at: str = "") -> GameKey:
         redeemed_on_humble=bool(redeemed_at or item.redeemed_at),
         os_support="",
         humble_url=item.url,
-        key_status="expired" if item.expired and not key else "",
+        key_status=status,
     )
 
 
@@ -588,9 +602,54 @@ def scrape_library(context: BrowserContext) -> tuple[list[GameKey], ExtractStats
     return rows, stats
 
 
+def _goto(page: Page, url: str) -> None:
+    """Open ``url``, once more if the first load is aborted.
+
+    Chrome reports ``net::ERR_ABORTED`` when Humble's own scripts redirect
+    or cancel a load while it is in flight; loading again usually works.
+    """
+    try:
+        page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+    except Exception as exc:
+        if "ERR_ABORTED" not in str(exc):
+            raise
+        log.info("Loading %s was interrupted; trying again", url)
+        page.wait_for_timeout(2_000)
+        page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+
+
+def _body(page: Page) -> str:
+    try:
+        return page.inner_text("body", timeout=2_000)
+    except Exception:
+        return ""
+
+
+def _not_found(text: str) -> bool:
+    return any(phrase in text for phrase in _NOT_FOUND)
+
+
+def failure_reason(page: Page) -> str:
+    """Why the page open in ``page`` gave no key: GONE, OUT_OF_STOCK or NO_BUTTON.
+
+    GONE needs plain evidence (Humble's "page not found", or a redirect away
+    from the library entry), so a change in Humble's markup can't make every
+    key look withdrawn.
+    """
+    body = _body(page)
+    if _OUT_OF_STOCK.search(body):
+        return OUT_OF_STOCK
+    if _not_found(body):
+        return GONE
+    url = getattr(page, "url", "") or ""
+    if url and not url.startswith(CONTENT_URL):
+        return GONE
+    return NO_BUTTON
+
+
 def read_item_state(page: Page, url: str) -> ItemState | None:
     """Read the key and metadata of one content page."""
-    page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+    _goto(page, url)
     page.wait_for_timeout(2_000)
     html = page.content()
     payload = _flight_payload(html)
@@ -627,9 +686,17 @@ def read_item_state(page: Page, url: str) -> ItemState | None:
 
 
 def reveal_item(page: Page, url: str) -> bool:
-    """Click the reveal control on a content page. Returns True on success."""
-    page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+    """Click the reveal control on a content page. Returns True on success.
+
+    On False the page is left as it was (Humble's out-of-stock dialog open,
+    say), so :func:`failure_reason` can read why.
+    """
+    _goto(page, url)
     page.wait_for_timeout(2_000)
+    if _not_found(_body(page)):
+        # No button will appear on a "page not found": don't wait for one.
+        log.warning("%s", page_summary(page, []))
+        return False
 
     # The page renders its buttons after it loads, sometimes slowly: look
     # again for up to 10 seconds before giving up.
@@ -653,6 +720,9 @@ def reveal_item(page: Page, url: str) -> bool:
                 log.warning("Reveal click failed for %s: %s", url, str(exc)[:120])
                 continue
             page.wait_for_timeout(4_000)
+            if _OUT_OF_STOCK.search(_body(page)):
+                log.warning("Humble says it is out of keys for %s right now", url)
+                return False
             state = read_item_state(page, url)
             return bool(state and state.key)
         page.wait_for_timeout(2_000)
@@ -691,16 +761,22 @@ def reveal_one(context: BrowserContext, url: str) -> ItemState | None:
     If the key was already revealed (on the website, say), it is returned
     without clicking anything. Returns None when no key could be revealed.
     """
+    return reveal_one_detailed(context, url)[0]
+
+
+def reveal_one_detailed(context: BrowserContext, url: str) -> tuple[ItemState | None, str]:
+    """:func:`reveal_one`, plus why it failed: "" on success, else GONE,
+    OUT_OF_STOCK or NO_BUTTON."""
     page = context.new_page()
     try:
         state = read_item_state(page, url)
         if state and state.key:
             log.info("%s was already revealed", state.title or url)
-            return state
+            return state, ""
         if not reveal_item(page, url):
-            return None
+            return None, failure_reason(page)
         state = read_item_state(page, url)
-        return state if state and state.key else None
+        return (state, "") if state and state.key else (None, NO_BUTTON)
     finally:
         page.close()
 
@@ -729,6 +805,7 @@ def claim_month(
         for item in items:
             key = item.key
             redeemed_at = item.redeemed_at
+            gone = False
             if not key and item.expired:
                 log.info("%s: expired before it was revealed", item.title)
             elif not key and dry_run:
@@ -746,10 +823,23 @@ def claim_month(
                         key = state.key
                         redeemed_at = state.redeemed_at or redeemed_at
                 else:
-                    log.warning("Could not reveal %s (%s)", item.title, item.url)
+                    reason = failure_reason(page)
+                    if reason == GONE:
+                        gone = True
+                        log.warning(
+                            "%s isn't in your library any more (Humble: page not found). "
+                            "Marked unavailable.", item.title,
+                        )
+                    elif reason == OUT_OF_STOCK:
+                        log.warning(
+                            "Humble is out of keys for %s right now. Try it again later.",
+                            item.title,
+                        )
+                    else:
+                        log.warning("Could not reveal %s (%s)", item.title, item.url)
                 if delay_s:
                     time.sleep(delay_s)
-            rows.append(_row(item, key, redeemed_at))
+            rows.append(_row(item, key, redeemed_at, unavailable=gone))
     finally:
         page.close()
     return rows, revealed

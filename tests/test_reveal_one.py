@@ -12,6 +12,15 @@ from humble_bundle_keys.gui.rows import row_json
 from humble_bundle_keys.models import GameKey
 from humble_bundle_keys.nextjs_choice import CONTENT_URL, ItemState
 
+
+def _patch_reveal(monkeypatch, fake):
+    """Stand in for Humble: ``fake(context, url)`` returns an ItemState or None."""
+    def detailed(context, url):
+        state = fake(context, url)
+        return state, "" if state else nextjs_choice.NO_BUTTON
+    monkeypatch.setattr(nextjs_choice, "reveal_one_detailed", detailed)
+
+
 NOW = datetime(2026, 12, 8, tzinfo=timezone.utc)
 URL = CONTENT_URL + "abc123"
 
@@ -85,7 +94,7 @@ def test_reveal_one_returns_none_when_nothing_was_revealed(monkeypatch):
 
 
 def test_flow_returns_the_row_with_its_key(monkeypatch):
-    monkeypatch.setattr(nextjs_choice, "reveal_one", lambda context, url: _state("KEY-2"))
+    _patch_reveal(monkeypatch, lambda context, url: _state("KEY-2"))
     reports: list[str] = []
 
     row = flows.reveal_one(object(), _row(), report=reports.append)
@@ -96,9 +105,7 @@ def test_flow_returns_the_row_with_its_key(monkeypatch):
 
 
 def test_flow_refuses_rows_without_their_own_page(monkeypatch):
-    monkeypatch.setattr(
-        nextjs_choice, "reveal_one", lambda context, url: pytest.fail("opened Humble")
-    )
+    _patch_reveal(monkeypatch, lambda context, url: pytest.fail("opened Humble"))
     reports: list[str] = []
     old = _row(url="https://www.humblebundle.com/downloads?key=xyz")
     assert flows.reveal_one(object(), old, report=reports.append) is None
@@ -106,7 +113,7 @@ def test_flow_refuses_rows_without_their_own_page(monkeypatch):
 
 
 def test_flow_reports_a_failed_reveal(monkeypatch):
-    monkeypatch.setattr(nextjs_choice, "reveal_one", lambda context, url: None)
+    _patch_reveal(monkeypatch, lambda context, url: None)
     reports: list[str] = []
     assert flows.reveal_one(object(), _row(), report=reports.append) is None
     assert "Couldn't reveal A Hat in Time" in reports[-1]
@@ -152,7 +159,7 @@ def test_app_asks_before_revealing_and_saves_the_key(api, monkeypatch, tmp_path)
 
     monkeypatch.setattr(app, "sync_playwright", FakePlaywright)
     monkeypatch.setattr(app, "get_authenticated_context", lambda p, o: (Closable(), Closable()))
-    monkeypatch.setattr(nextjs_choice, "reveal_one", lambda context, url: _state("NEW-KEY"))
+    _patch_reveal(monkeypatch, lambda context, url: _state("NEW-KEY"))
 
     r = api.reveal_key(URL, confirmed=True)
 

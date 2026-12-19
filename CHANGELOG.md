@@ -5,6 +5,17 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- A key Humble has withdrawn (still in the library list, but its page says "page not found") is marked **Unavailable** after a reveal finds it gone: its Reveal link goes, Reveal all and Expiring soon skip it, and the CSV records `key_status=unavailable`. It used to stay Unrevealed with a deadline, and every Reveal tried it again and failed the same way. The next export re-reads Humble's list and rechecks it. Reported on Windows for Streets of Rage 4 and three June 2026 Choice games.
+- When Humble answers a reveal with "Unable to Redeem: temporarily out of stock", the app says so and leaves the key Unrevealed to try later. It used to say the page had no reveal button it recognised.
+- The status line says why one key wasn't revealed (withdrawn, or out of stock), so it's clear whether clicking Reveal again can help.
+- A library page load that Chrome reports as `net::ERR_ABORTED` is tried once more instead of failing the reveal.
+- A reveal on a "page not found" page gives up at once instead of looking for a button for 10 seconds.
+- Desktop app: the toolbar buttons stay on one line when the status message beside them is long.
+
 ## [0.11.0] — 2026-12-19
 
 ### Added

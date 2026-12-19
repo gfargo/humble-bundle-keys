@@ -16,6 +16,7 @@ import threading
 import time
 import urllib.parse
 import webbrowser
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -23,7 +24,7 @@ from typing import Any
 import webview
 from playwright.sync_api import sync_playwright
 
-from humble_bundle_keys import __version__, auth, flows
+from humble_bundle_keys import __version__, auth, flows, nextjs_choice
 from humble_bundle_keys.auth import (
     DEFAULT_STATE_DIR,
     DEFAULT_STATE_PATH,
@@ -32,7 +33,7 @@ from humble_bundle_keys.auth import (
     NoBrowserError,
     get_authenticated_context,
 )
-from humble_bundle_keys.expiry import key_status, parse_deadline
+from humble_bundle_keys.expiry import UNAVAILABLE, key_status, parse_deadline
 from humble_bundle_keys.exporter import drop_repeats, read_csv
 from humble_bundle_keys.gui import updates, words
 from humble_bundle_keys.gui.machine import under_rosetta
@@ -466,12 +467,15 @@ class Api:
                     p, flows.auth_options(opts, headless=False)
                 )
                 try:
-                    revealed = flows.reveal_one(context, row, report=self.report)
+                    revealed, reason = flows.reveal_one_result(context, row, report=self.report)
                 finally:
                     context.close()
                     browser.close()
             if revealed is None:
-                return {"revealed": 0, "title": row.game_title, **self._table()}
+                if reason == nextjs_choice.GONE:
+                    self._mark_unavailable(row, self._csv_path)
+                out = {"revealed": 0, "title": row.game_title, "reason": reason}
+                return {**out, **self._table()}
             self.report(f"[green]Revealed {row.game_title}.[/]")
             rows = [revealed if r is row else r for r in self._rows]
             out = {"revealed": 1, "title": row.game_title, "key": revealed.key}
@@ -529,6 +533,9 @@ class Api:
                 self._rows, _ = flows.export(rows, target, merge=True)
                 self._remember(target)
 
+            def gone(row: GameKey) -> None:
+                self._mark_unavailable(row, target)
+
             self.report(
                 f"Revealing {len(targets)} keys, one at a time. Each one is saved to "
                 f"{target} as soon as it's revealed. Click Stop to end after the current key."
@@ -545,6 +552,7 @@ class Api:
                         targets,
                         report=self.report,
                         on_revealed=keep,
+                        on_unavailable=gone,
                         should_stop=self._stop.is_set,
                         delay_s=3.0,
                     )
@@ -552,15 +560,21 @@ class Api:
                     context.close()
                     browser.close()
             self.report(
-                words.reveal_all_summary(len(result.revealed), result.failed, len(targets))
+                words.reveal_all_summary(
+                    len(result.revealed), result.failed, len(targets),
+                    unavailable=len(result.unavailable),
+                    out_of_stock=[r.game_title for r in result.out_of_stock],
+                )
             )
             out = {
                 "revealed": len(result.revealed),
                 "failed": result.failed,
                 "stopped": result.stopped,
                 "gave_up": result.gave_up,
+                "unavailable": len(result.unavailable),
+                "out_of_stock": len(result.out_of_stock),
             }
-            if result.revealed:
+            if result.revealed or result.unavailable:
                 return {**out, **self._save(self._rows, target)}
             return {**out, **self._table()}
 
@@ -586,6 +600,22 @@ class Api:
         targets.sort(key=lambda r: (parse_deadline(r.redemption_deadline) is None,
                                     parse_deadline(r.redemption_deadline) or now))
         return targets, stuck
+
+    def _mark_unavailable(self, row: GameKey, target: Path | None) -> None:
+        """Mark ``row`` as gone from Humble (UNAVAILABLE) and save that, quietly.
+
+        Its Reveal link goes, Reveal all skips it, and it leaves Expiring
+        soon. The next export re-reads Humble's list and clears the mark.
+        """
+        rows = [
+            replace(r, key_status=UNAVAILABLE) if r.humble_url == row.humble_url else r
+            for r in self._rows
+        ]
+        if target is None:
+            self._rows = rows
+            return
+        self._rows, _ = flows.export(rows, target, merge=True)
+        self._remember(target)
 
     def _revealable(self, url: str) -> GameKey | str:
         """The loaded row at ``url`` if it can be revealed, else why not."""

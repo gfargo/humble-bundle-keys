@@ -68,6 +68,8 @@
   .toolbar {
     display: flex; align-items: center; gap: 10px; padding: 12px 24px;
   }
+  /* Buttons keep their one-line size; a long status line is cut, not them. */
+  .toolbar > button { flex: none; white-space: nowrap; }
   .state { min-width: 0; margin-left: 6px; font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .state b { color: var(--ink); font-weight: 600; }
   .state.working { color: var(--ink); }
@@ -135,6 +137,7 @@
   .pill.revealed { background: var(--ok-pale); color: var(--ok); }
   .pill.unrevealed { background: var(--accent-pale); color: var(--accent-hover); }
   .pill.expired { background: var(--bad-pale); color: var(--bad); }
+  .pill.unavailable { background: rgba(0,0,0,.06); color: var(--muted); }
   td button.reveal-key { display: block; margin-top: 4px; font-size: 13px; }
   .empty-state { padding: 56px 24px; max-width: 520px; margin: 0 auto; text-align: center; color: var(--muted); }
   .empty-state h3 { font: 700 24px/1.1 var(--display); color: var(--ink); margin: 0 0 8px; }
@@ -278,6 +281,7 @@
         <button class="chip" data-status="revealed" aria-pressed="false">Revealed<span></span></button>
         <button class="chip" data-status="unrevealed" aria-pressed="false">Unrevealed<span></span></button>
         <button class="chip" data-status="expired" aria-pressed="false">Expired<span></span></button>
+        <button class="chip" data-status="unavailable" aria-pressed="false" hidden>Unavailable<span></span></button>
       </div>
       <div class="table-wrap" id="table-wrap">
         <table id="table">
@@ -450,7 +454,8 @@ function setUpdateStatus(text, level) {
 
 const PLATFORMS = { steam: "Steam", gog: "GOG", epic: "Epic", uplay: "Ubisoft", origin: "EA", other: "Other" };
 function platformName(p) { return PLATFORMS[p] || (p ? p[0].toUpperCase() + p.slice(1) : "—"); }
-const STATUS_LABEL = { revealed: "Revealed", unrevealed: "Unrevealed", expired: "Expired" };
+const STATUS_LABEL = { revealed: "Revealed", unrevealed: "Unrevealed", expired: "Expired", unavailable: "Unavailable" };
+const UNAVAILABLE_TIP = "Humble's page for this key says 'page not found': Humble has withdrawn it. Export my keys rechecks.";
 
 function esc(s) {
   return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -635,7 +640,7 @@ function renderEmpty() {
   $("empty-open").onclick = () => $("open").click();
 }
 
-const STATUS_ORDER = { expired: 0, unrevealed: 1, revealed: 2 };
+const STATUS_ORDER = { expired: 0, unavailable: 1, unrevealed: 2, revealed: 3 };
 // Case and accents don't change the order ("hades" next to "Hades"), and
 // numbers in titles sort as numbers ("Game 2" before "Game 10").
 const COLLATOR = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
@@ -646,11 +651,13 @@ function sortValue(r, k) {
 }
 function renderTable() {
   const q = S.query.toLowerCase();
-  const counts = { all: S.rows.length, revealed: 0, unrevealed: 0, expired: 0 };
+  const counts = { all: S.rows.length, revealed: 0, unrevealed: 0, expired: 0, unavailable: 0 };
   for (const r of S.rows) counts[r.status] = (counts[r.status] || 0) + 1;
   for (const chip of document.querySelectorAll(".chip")) {
     chip.querySelector("span").textContent = S.rows.length ? " " + counts[chip.dataset.status] : "";
     chip.setAttribute("aria-pressed", chip.dataset.status === S.status);
+    // Only shown once a reveal has found a key gone from Humble.
+    if (chip.dataset.status === "unavailable") chip.hidden = !counts.unavailable && S.status !== "unavailable";
   }
   let rows = S.rows.filter((r) =>
     (S.status === "all" || r.status === S.status) &&
@@ -678,7 +685,7 @@ function renderTable() {
       <td class="title">${titleLink(r)}${r.copy ? `<div class="sub copy">${esc(r.copy)}</div>` : ""}</td>
       <td class="platform">${esc(platformName(r.platform))}</td>
       <td class="bundle">${esc(r.bundle)}</td>
-      <td><span class="pill ${r.status}">${STATUS_LABEL[r.status] || esc(r.status)}</span>${r.revealable
+      <td><span class="pill ${r.status}"${r.status === "unavailable" ? ` title="${UNAVAILABLE_TIP}"` : ""}>${STATUS_LABEL[r.status] || esc(r.status)}</span>${r.revealable
         ? `<button class="link reveal-key" data-url="${esc(r.url)}" aria-label="Reveal the key for ${esc(r.title)}"${S.busy ? " disabled" : ""}>Reveal…</button>` : ""}</td>
       <td class="deadline">${r.deadline ? esc(r.deadline) : "—"}</td>
     </tr>`).join("")
@@ -756,7 +763,16 @@ async function revealKey(url, button) {
     () => api().reveal_key(url, true),
     (r) => r.revealed
       ? `<b>Revealed ${esc(r.title)}:</b> <span class="key">${esc(r.key)}</span>${S.csv ? " Saved to your CSV." : ""}`
-      : `<b>${esc(r.title)} wasn't revealed.</b> See Activity for why.`);
+      : notRevealed(r));
+}
+
+/* Why one key wasn't revealed, in the status line, so it's clear that
+   clicking Reveal again won't help (or when it might). */
+function notRevealed(r) {
+  const t = esc(r.title);
+  if (r.reason === "gone") return `<b>${t} isn't on Humble any more.</b> Marked Unavailable.`;
+  if (r.reason === "out_of_stock") return `<b>Humble is out of keys for ${t}.</b> Try again later.`;
+  return `<b>${t} wasn't revealed.</b> See Activity for why.`;
 }
 
 /* Every unrevealed key: ask, then reveal them one by one, with Stop showing. */
@@ -773,10 +789,13 @@ async function revealAll() {
       () => api().reveal_all(true, prompt.count),
       (r) => {
         const saved = r.revealed && S.csv ? " Saved to your CSV." : "";
-        const failed = r.failed ? ` ${plural(r.failed, "key")} couldn't be revealed; see Activity.` : "";
         if (r.stopped) return `<b>Stopped. Revealed ${plural(r.revealed, "key")}.</b>${saved}`;
         if (r.gave_up) return `<b>Stopped after repeated errors. Revealed ${plural(r.revealed, "key")}.</b>${saved} See Activity.`;
-        return `<b>Revealed ${plural(r.revealed, "key")}.</b>${saved}${failed}`;
+        const gone = r.unavailable ? ` ${plural(r.unavailable, "key")} ${r.unavailable === 1 ? "is" : "are"} no longer on Humble (now Unavailable).` : "";
+        const stock = r.out_of_stock ? ` ${plural(r.out_of_stock, "key")} out of stock; try later.` : "";
+        const other = r.failed - (r.unavailable || 0) - (r.out_of_stock || 0);
+        const rest = other > 0 ? ` ${plural(other, "key")} couldn't be revealed; see Activity.` : "";
+        return `<b>Revealed ${plural(r.revealed, "key")}.</b>${saved}${gone}${stock}${rest}`;
       });
   } finally {
     stop.hidden = true;
