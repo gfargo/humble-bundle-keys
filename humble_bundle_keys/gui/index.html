@@ -816,6 +816,7 @@ async function revealAll() {
       (r) => {
         const saved = r.revealed && S.csv ? " Saved to your CSV." : "";
         if (r.stopped) return `<b>Stopped. Revealed ${plural(r.revealed, "key")}.</b>${saved}`;
+        if (r.window_closed) return `<b>The browser window was closed. Revealed ${plural(r.revealed, "key")}.</b>${saved} Leave it open next time; it closes by itself.`;
         if (r.gave_up) return `<b>Stopped after repeated errors. Revealed ${plural(r.revealed, "key")}.</b>${saved} See Activity.`;
         const gone = r.unavailable ? ` ${plural(r.unavailable, "key")} ${r.unavailable === 1 ? "is" : "are"} no longer on Humble (now Unavailable).` : "";
         const stock = r.out_of_stock ? ` ${plural(r.out_of_stock, "key")} out of stock; try later.` : "";

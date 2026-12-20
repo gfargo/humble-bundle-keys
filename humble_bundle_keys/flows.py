@@ -339,6 +339,7 @@ class RevealManyResult:
     out_of_stock: list[GameKey] = field(default_factory=list)
     stopped: bool = False  # should_stop asked to end early
     gave_up: bool = False  # too many errors in a row
+    window_closed: bool = False  # the browser window closed mid-run
 
 
 def reveal_many(
@@ -385,6 +386,15 @@ def reveal_many(
         try:
             new, reason = reveal_one_result(context, row, report=report)
         except Exception as exc:
+            if nextjs_choice.is_window_closed(exc):
+                # Every later key would fail the same way: stop now, and say why.
+                out.window_closed = True
+                report(
+                    f"[yellow]The browser window was closed, so the run stopped after "
+                    f"{len(out.revealed)} of {total} keys.[/] The keys revealed so far "
+                    "are saved. Leave the window open until it closes by itself."
+                )
+                break
             errors_in_a_row += 1
             out.failed += 1
             report(f"[red]Couldn't reveal {row.game_title}:[/] {str(exc)[:160]}")

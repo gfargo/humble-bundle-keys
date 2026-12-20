@@ -351,3 +351,69 @@ def test_the_app_returns_the_names_and_keeps_the_unavailable_mark(api, monkeypat
     # The month's fresh row replaces the table's old one, in the app and the file.
     assert [row["status"] for row in r["rows"]] == [UNAVAILABLE]
     assert read_csv(tmp_path / "keys.csv")[0].key_status == UNAVAILABLE
+
+
+# -- from the tester's run log (0.11.3) -----------------------------------------
+
+
+class TargetClosedError(Exception):
+    """Stands in for playwright's TargetClosedError (matched by name)."""
+
+
+def test_a_closed_window_ends_reveal_all_at_once_with_the_right_advice(monkeypatch):
+    # The log: both month reveals died ~9 s in with "Target page, context or
+    # browser has been closed". In Reveal all that used to cost three
+    # exceptions and then advice to check the sign-in.
+    calls: list[str] = []
+
+    def closed(context, url):
+        calls.append(url)
+        raise TargetClosedError("Target page, context or browser has been closed")
+
+    monkeypatch.setattr(nextjs_choice, "reveal_one_detailed", closed)
+    reports: list[str] = []
+
+    result = flows.reveal_many(
+        object(), [_row("A"), _row("B"), _row("C")], report=reports.append,
+        sleep=lambda s: None,
+    )
+
+    assert len(calls) == 1 and result.window_closed and not result.gave_up
+    assert "browser window was closed" in flows.plain(reports[-1])
+    assert "signed in" not in reports[-1]
+
+
+def test_the_app_explains_a_closed_window():
+    text = words.error_text(TargetClosedError("Target page, context or browser has been closed"))
+    assert text.startswith("The browser window closed before the app was done")
+    assert "Leave the window open" in text
+
+
+class StorePage(FakePage):
+    """Streets of Rage 4 at 16:38 in the log: the store page, at the library address."""
+
+    def __init__(self, html: str) -> None:
+        super().__init__(
+            "Read more about Streets of Rage 4\\nSystem Requirements\\n-10% OFF\\nAdd to Cart"
+        )
+        self.html = html
+
+    def content(self) -> str:
+        return self.html
+
+
+def _flight(obj: str) -> str:
+    import json as _json
+    return f'<script>self.__next_f.push([1,{_json.dumps("0:" + obj)}])</script>'
+
+
+def test_a_store_page_with_no_entitlement_is_gone():
+    assert nextjs_choice.failure_reason(StorePage(_flight('{"product":{"name":"SoR4"}}'))) == GONE
+
+
+def test_a_store_widget_on_a_real_entry_is_not_gone():
+    # An entry that still has its entitlement isn't withdrawn, whatever else
+    # the page shows; nor is one whose data can't be read.
+    owned = StorePage(_flight('{"entitlements":{"keys":[]}}'))
+    assert nextjs_choice.failure_reason(owned) == NO_BUTTON
+    assert nextjs_choice.failure_reason(StorePage("<html></html>")) == NO_BUTTON
