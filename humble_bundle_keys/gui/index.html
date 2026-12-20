@@ -68,9 +68,15 @@
   .toolbar {
     display: flex; align-items: center; gap: 10px; padding: 12px 24px;
   }
+  /* A grid item is as wide as its content unless told otherwise: without
+     this a long status line widened the whole page past the window. */
+  body > * { min-width: 0; }
   /* Buttons keep their one-line size; a long status line is cut, not them. */
   .toolbar > button { flex: none; white-space: nowrap; }
-  .state { min-width: 0; margin-left: 6px; font-size: 14px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Up to two lines, so a month reveal can name the games it couldn't do;
+     anything longer is clipped, with the whole line in the hover title. */
+  .state { min-width: 0; margin-left: 6px; font-size: 14px; line-height: 1.35; color: var(--muted); overflow: hidden;
+           display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
   .state b { color: var(--ink); font-weight: 600; }
   .state.working { color: var(--ink); }
   .state.done b { color: var(--ok); }
@@ -470,6 +476,7 @@ function setState(kind, html, announce = true) {
   const el = $("state");
   el.className = "state " + (kind || "");
   el.innerHTML = html;
+  el.title = el.textContent;  // the whole line on hover when it's cut short
   if (announce) $("announce").textContent = el.textContent;
 }
 function idleState() {
@@ -736,9 +743,28 @@ async function reveal(slug, button) {
   await action(button || $("reveal"),
     { button: "Revealing…", working: `Revealing ${name} in the browser window`, failed: `Couldn't finish revealing ${name}.` },
     () => api().reveal_month(prompt.slug, true),
-    (r) => r.revealed
-      ? `<b>Revealed ${plural(r.revealed, "key")} from ${esc(name)}.</b> ${S.csv ? "Saved to your CSV." : ""}`
-      : `<b>No new keys in ${esc(name)}.</b> See Activity for each game.`);
+    (r) => {
+      const head = r.revealed
+        ? `<b>Revealed ${plural(r.revealed, "key")} from ${esc(name)}.</b>${S.csv ? " Saved to your CSV." : ""}`
+        : `<b>No new keys in ${esc(name)}.</b>`;
+      const why = notRevealedNames(r);
+      return why ? `${head} ${why}` : (r.revealed ? head : `${head} See Activity for each game.`);
+    });
+}
+
+/* "Streets of Rage 4 is no longer on Humble (Unavailable). Out of stock: …"
+   Names the games a month reveal couldn't do, so nobody presses Reveal
+   again for one that can't work. Long lists are cut to two names. */
+function notRevealedNames(r) {
+  const names = (list) => list.length > 2
+    ? `${list.slice(0, 2).map(esc).join(", ")} and ${list.length - 2} more`
+    : list.map(esc).join(" and ");
+  const parts = [];
+  const gone = r.unavailable || [], stock = r.out_of_stock || [], other = r.not_revealed || [];
+  if (gone.length) parts.push(`${names(gone)} ${gone.length === 1 ? "is" : "are"} no longer on Humble (now Unavailable).`);
+  if (stock.length) parts.push(`Out of stock, try later: ${names(stock)}.`);
+  if (other.length) parts.push(`Not revealed: ${names(other)}; see Activity.`);
+  return parts.join(" ");
 }
 
 /* One key: ask, then reveal it in a browser window and save it to the CSV. */

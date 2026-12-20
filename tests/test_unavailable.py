@@ -268,3 +268,86 @@ def test_an_out_of_stock_key_stays_unrevealed(api, monkeypatch):
 
     assert r["reason"] == OUT_OF_STOCK and r["rows"][0]["status"] == "unrevealed"
     assert api.reveal_key_prompt(row.humble_url)["ok"]  # worth trying later
+
+
+# -- naming what a month reveal couldn't do (0.11.2) ----------------------------
+
+
+def test_a_month_reveal_collects_each_failure_with_its_reason(monkeypatch):
+    items = [
+        MonthItem("e1", "Streets of Rage 4", "December 2025 Humble Choice", CONTENT_URL + "e1"),
+        MonthItem("e2", "Guardians", "December 2025 Humble Choice", CONTENT_URL + "e2"),
+    ]
+    reasons = {CONTENT_URL + "e1": GONE, CONTENT_URL + "e2": OUT_OF_STOCK}
+    pages: list[FakePage] = []
+
+    class Context:
+        def new_page(self):
+            pages.append(FakePage())
+            return pages[-1]
+
+    monkeypatch.setattr(nextjs_choice, "list_month_items", lambda *a, **k: items)
+
+    def reveal_item(page, url):
+        page.last = url
+        return False
+
+    monkeypatch.setattr(nextjs_choice, "reveal_item", reveal_item)
+    monkeypatch.setattr(nextjs_choice, "failure_reason", lambda page: reasons[page.last])
+    failures: list[tuple[str, str]] = []
+
+    nextjs_choice.claim_month(Context(), "december-2025", delay_s=0, failures=failures)
+
+    assert failures == [("Streets of Rage 4", GONE), ("Guardians", OUT_OF_STOCK)]
+
+
+def test_the_flow_names_the_games_it_could_not_reveal(monkeypatch):
+    def fake_claim_month(context, slug, **kwargs):
+        kwargs["failures"].extend([
+            ("Streets of Rage 4", GONE),
+            ("Guardians", OUT_OF_STOCK),
+            ("Outer Worlds 2", NO_BUTTON),
+        ])
+        return [], 0
+
+    monkeypatch.setattr(nextjs_choice, "claim_month", fake_claim_month)
+    reports: list[str] = []
+    failures: list[tuple[str, str]] = []
+    opts = flows.RunOptions(membership_only="december-2025", yes=True)
+
+    flows.claim_month(object(), opts, report=reports.append, failures=failures)
+
+    line = flows.plain(reports[-1])
+    assert line.startswith("Not revealed in December 2025:")
+    assert "Streets of Rage 4 (no longer on Humble, now marked Unavailable)" in line
+    assert "Guardians (out of stock at Humble, try again later)" in line
+    assert "Outer Worlds 2 (no reveal button found" in line
+    assert len(failures) == 3
+
+
+def test_a_month_with_no_failures_adds_no_line(monkeypatch):
+    monkeypatch.setattr(nextjs_choice, "claim_month", lambda context, slug, **k: ([], 0))
+    reports: list[str] = []
+    flows.claim_month(object(), flows.RunOptions(membership_only="may-2025", yes=True),
+                      report=reports.append)
+    assert not any("Not revealed" in line for line in reports)
+
+
+def test_the_app_returns_the_names_and_keeps_the_unavailable_mark(api, monkeypatch, tmp_path):
+    old = _row()  # Unrevealed in the table, as the export left it
+    gone = _row(status=UNAVAILABLE)  # what the month reveal found
+
+    def fake_claim_month(context, slug, **kwargs):
+        kwargs["failures"].append(("Streets of Rage 4", GONE))
+        return [gone], 0
+
+    monkeypatch.setattr(nextjs_choice, "claim_month", fake_claim_month)
+    api._rows = [old]
+
+    r = api.reveal_month("december-2025", confirmed=True)
+
+    assert r["ok"] and r["unavailable"] == ["Streets of Rage 4"]
+    assert r["out_of_stock"] == [] and r["not_revealed"] == []
+    # The month's fresh row replaces the table's old one, in the app and the file.
+    assert [row["status"] for row in r["rows"]] == [UNAVAILABLE]
+    assert read_csv(tmp_path / "keys.csv")[0].key_status == UNAVAILABLE

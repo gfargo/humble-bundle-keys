@@ -419,15 +419,26 @@ class Api:
                 browser, context = get_authenticated_context(
                     p, flows.auth_options(opts, headless=False)
                 )
+                failed: list[tuple[str, str]] = []
                 try:
                     rows, revealed = flows.claim_month(
-                        context, opts, report=self.report, confirm=self.confirm
+                        context, opts, report=self.report, confirm=self.confirm,
+                        failures=failed,
                     )
                 finally:
                     context.close()
                     browser.close()
+            # Which games weren't revealed, by reason, for the status line.
+            names = {
+                key: [title for title, reason in failed if reason == wanted]
+                for key, wanted in (
+                    ("unavailable", nextjs_choice.GONE),
+                    ("out_of_stock", nextjs_choice.OUT_OF_STOCK),
+                    ("not_revealed", nextjs_choice.NO_BUTTON),
+                )
+            }
             if not rows:
-                return {"revealed": 0, **self._table()}
+                return {"revealed": 0, **names, **self._table()}
             target = self._csv_path or self._ask_save_path()
             merged = self._rows + rows
             if target is None:
@@ -437,8 +448,8 @@ class Api:
                     "[yellow]The revealed keys are shown here but not saved,[/] because no "
                     "file was chosen. Click Export my keys to save them."
                 )
-                return {"revealed": revealed, **self._table()}
-            return {"revealed": revealed, **self._save(merged, target)}
+                return {"revealed": revealed, **names, **self._table()}
+            return {"revealed": revealed, **names, **self._save(merged, target)}
 
         return self._run(work)
 

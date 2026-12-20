@@ -789,12 +789,15 @@ def claim_month(
     reveal: bool = True,
     max_claims: int = 100,
     delay_s: float = 1.0,
+    failures: list[tuple[str, str]] | None = None,
 ) -> tuple[list[GameKey], int]:
     """Claim/reveal one Choice month.
 
     Returns ``(rows, revealed_this_run)``. ``rows`` includes already-revealed
     keys, so a scheduled run can queue them again after a partial failure.
-    ``max_claims`` caps reveal clicks, not rows.
+    ``max_claims`` caps reveal clicks, not rows. ``failures``, if given,
+    collects ``(title, reason)`` for each game a reveal was tried on and
+    failed: GONE, OUT_OF_STOCK or NO_BUTTON.
     """
     page = context.new_page()
     rows: list[GameKey] = []
@@ -822,8 +825,12 @@ def claim_month(
                         revealed += 1
                         key = state.key
                         redeemed_at = state.redeemed_at or redeemed_at
+                    elif failures is not None:
+                        failures.append((item.title, NO_BUTTON))
                 else:
                     reason = failure_reason(page)
+                    if failures is not None:
+                        failures.append((item.title, reason))
                     if reason == GONE:
                         gone = True
                         log.warning(
