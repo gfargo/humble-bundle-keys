@@ -77,7 +77,7 @@ def test_reveal_many_stops_when_asked(monkeypatch):
 
 
 def test_reveal_many_gives_up_after_errors_in_a_row(monkeypatch):
-    boom = RuntimeError("Target page, context or browser has been closed")
+    boom = RuntimeError("Timeout 60000ms exceeded while loading the page")
     answers = {"a": boom, "b": "KEY-B", "c": boom, "d": boom, "e": boom, "f": "KEY-F"}
     _patch_reveal(monkeypatch, _fake_reveal(answers))
     rows = [_row(t) for t in "ABCDEF"]
