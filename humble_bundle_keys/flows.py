@@ -416,10 +416,13 @@ def claim_month(
     opts: RunOptions,
     report: Report = _quiet,
     confirm: Confirm = _refuse,
+    failures: list[tuple[str, str]] | None = None,
 ) -> tuple[list[GameKey], int]:
     """Claim one Choice month (``opts.membership_only``) on the redesigned site.
 
     Returns ``(rows, revealed_this_run)``; rows include keys revealed before.
+    ``failures``, if given, collects ``(title, reason)`` for each game that
+    couldn't be revealed (see ``nextjs_choice.claim_month``).
     """
     from humble_bundle_keys.nextjs_choice import claim_month as _claim_month
     from humble_bundle_keys.nextjs_choice import slug_to_display
@@ -449,6 +452,7 @@ def claim_month(
             report("[yellow]Aborted by user.[/]")
             return [], 0
 
+    failed: list[tuple[str, str]] = []
     rows, revealed = _claim_month(
         context,
         slug,
@@ -456,13 +460,38 @@ def claim_month(
         reveal=opts.reveal_keys,
         max_claims=opts.max_claims,
         delay_s=opts.claim_delay_s,
+        failures=failed,
     )
     with_keys = sum(1 for row in rows if row.key)
     report(
         f"[green]Next.js claim complete:[/] {len(rows)} item(s), "
         f"{with_keys} key(s) present, {revealed} newly revealed."
     )
+    if failed:
+        report(not_revealed_summary(display, failed))
+    if failures is not None:
+        failures.extend(failed)
     return rows, revealed
+
+
+def not_revealed_summary(where: str, failed: list[tuple[str, str]]) -> str:
+    """One line naming every game in ``where`` that wasn't revealed, and why.
+
+    Grouped by reason, so a reader can tell which ones are worth another try.
+    """
+    from humble_bundle_keys import nextjs_choice
+
+    groups = [
+        (nextjs_choice.GONE, "no longer on Humble, now marked Unavailable"),
+        (nextjs_choice.OUT_OF_STOCK, "out of stock at Humble, try again later"),
+        (nextjs_choice.NO_BUTTON, "no reveal button found, reveal on humblebundle.com"),
+    ]
+    parts = []
+    for reason, why in groups:
+        titles = [title for title, r in failed if r == reason]
+        if titles:
+            parts.append(f"{', '.join(titles)} ({why})")
+    return f"[yellow]Not revealed in {where}:[/] " + "; ".join(parts) + "."
 
 
 def browser_claim(

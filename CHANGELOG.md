@@ -5,6 +5,13 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Reveal a Choice month ends by naming the games it couldn't reveal, grouped by why: no longer on Humble (now Unavailable), out of stock (try again later), or no reveal button found. It used to end with a count ("Done: 3 keys newly revealed. 7 of 10 games now have a key."), so a game that failed earlier in the log was easy to miss and to try again. The names are in the Activity log and in the line beside the buttons.
+- Desktop app: a long message beside the buttons no longer makes the window's content wider than the window. The message can take two lines, and the whole of it shows when you hover over it.
+
 ## [0.11.1] — 2026-12-19
 
 ### Fixed
