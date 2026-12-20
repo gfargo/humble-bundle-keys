@@ -231,6 +231,14 @@ def friendly(text: str) -> str | None:
 def error_text(exc: BaseException, log_file: Path | None = None) -> str:
     """What went wrong, and what to do about it."""
     detail = str(exc).strip()
+    if type(exc).__name__ == "TargetClosedError" or (
+        "Target page, context or browser has been closed" in detail
+    ):
+        return (
+            "The browser window closed before the app was done with it. Leave the "
+            "window open until it closes by itself, then try again. Anything already "
+            "revealed is saved in your CSV."
+        )
     if isinstance(exc, NoBrowserError):
         return (
             "The app needs Google Chrome or Microsoft Edge to sign in to Humble, "

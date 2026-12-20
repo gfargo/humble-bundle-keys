@@ -5,6 +5,13 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Closing the browser window during a reveal now says so ("The browser window closed before the app was done with it. Leave the window open until it closes by itself…") instead of showing Playwright's "Target page, context or browser has been closed". Reveal all stops at once when the window closes, and says the keys revealed so far are saved. It used to fail three more keys and then suggest checking the sign-in. Found in a tester's run log, where two month reveals ended this way about 9 seconds in.
+- A withdrawn key whose library address shows the game's store page (Add to Cart, and no library entry in the page's data) is marked Unavailable, like one that shows "page not found". Seen for Streets of Rage 4 in the same log.
+
 ## [0.11.2] — 2026-12-19
 
 ### Fixed

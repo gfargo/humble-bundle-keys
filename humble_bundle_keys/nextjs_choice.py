@@ -644,7 +644,34 @@ def failure_reason(page: Page) -> str:
     url = getattr(page, "url", "") or ""
     if url and not url.startswith(CONTENT_URL):
         return GONE
+    # A withdrawn entry sometimes shows the game's store page at the library
+    # address instead of a 404 (seen for Streets of Rage 4). Both signs must
+    # hold: a store "Add to Cart", and no entitlement in the page's data.
+    if "Add to Cart" in body and _has_entitlement(page) is False:
+        return GONE
     return NO_BUTTON
+
+
+def _has_entitlement(page: Page) -> bool | None:
+    """True if the page's data holds a library entitlement, False if it
+    plainly doesn't, None if the page couldn't be read (treated as unknown)."""
+    try:
+        payload = _flight_payload(page.content())
+    except Exception:
+        return None
+    if not payload:
+        return None
+    container = _walk(
+        _flight_rows(payload), lambda value: isinstance(value.get("entitlements"), dict)
+    )
+    return container is not None
+
+
+def is_window_closed(exc: BaseException) -> bool:
+    """True when ``exc`` means the browser window (or Chrome) closed mid-task."""
+    return type(exc).__name__ == "TargetClosedError" or (
+        "Target page, context or browser has been closed" in str(exc)
+    )
 
 
 def read_item_state(page: Page, url: str) -> ItemState | None:

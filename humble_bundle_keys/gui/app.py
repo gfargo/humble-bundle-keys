@@ -582,6 +582,7 @@ class Api:
                 "failed": result.failed,
                 "stopped": result.stopped,
                 "gave_up": result.gave_up,
+                "window_closed": result.window_closed,
                 "unavailable": len(result.unavailable),
                 "out_of_stock": len(result.out_of_stock),
             }
