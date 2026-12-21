@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Games Humble delivers straight to a linked store account, with no key, are recognised (#43). Their library page has a **Redeem on Epic Games** button instead of Reveal. A reveal that finds one marks it `key_status=keyless`, shown as **On Epic** in the desktop app, with a **No key** chip. Such a game is never offered for Reveal or counted in Reveal all, and doesn't count as a failure. It stays in Expiring soon with **Redeem on Humble ↗**, because it can still pass its redeem-by date. The tool doesn't redeem these: that would mean signing in to Epic. The mark survives a fresh export. Epic games that come with a key, like Fort Solis, reveal as before.
+- Export logs the field names of Epic library entries at debug level (never the key) to find how Humble's data marks keyless entries, so a later version can recognise them at export without a reveal.
+
 ### Fixed
 
 - Export could stop with "Timeout 30000ms exceeded" right after signing in: the library's "Search by name" box was on the page, then gone by the time the app typed into it (#42, Windows 11). The app now asks Humble for its pages in English, so the wording it looks for (the search box, Reveal, "page not found") is there whatever the computer's language. If the box changes before typing, it looks for it again. If there's still no box, the error says the library couldn't be read, and the log names what the page showed instead.

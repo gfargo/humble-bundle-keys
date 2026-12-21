@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from humble_bundle_keys.auth import AuthError, NoBrowserError
-from humble_bundle_keys.expiry import EXPIRED, REVEALED, UNAVAILABLE, UNREVEALED
+from humble_bundle_keys.expiry import EXPIRED, KEYLESS, REVEALED, UNAVAILABLE, UNREVEALED
 
 SIGN_IN_HANDOFF = (
     "A browser window will open: sign in to Humble there, including your 2FA "
@@ -198,7 +198,7 @@ def key_split(statuses: Iterable[str]) -> str:
     counts = Counter(statuses)
     parts = [
         f"{counts[status]} {status}"
-        for status in (REVEALED, UNREVEALED, EXPIRED, UNAVAILABLE)
+        for status in (REVEALED, UNREVEALED, EXPIRED, UNAVAILABLE, KEYLESS)
         if counts[status]
     ]
     return (", ".join(parts) + ".") if parts else "No keys."
@@ -318,7 +318,7 @@ def _about(seconds: int) -> str:
     return f"about {hours:.0f} hours" if hours >= 2 else "about an hour and a half"
 
 
-def reveal_all_confirm(count: int, stuck: int = 0) -> tuple[str, str, str]:
+def reveal_all_confirm(count: int, stuck: int = 0, keyless: int = 0) -> tuple[str, str, str]:
     """Title, body and confirm-button label for revealing every unrevealed key.
 
     ``stuck`` counts unrevealed rows the app can't reveal (old CSV rows that
@@ -339,6 +339,13 @@ def reveal_all_confirm(count: int, stuck: int = 0) -> tuple[str, str, str]:
             f"{'its row doesn' if stuck == 1 else 'their rows don'}'t link to "
             f"{'its' if stuck == 1 else 'their'} library page. Export your keys again "
             "to include them."
+        )
+    if keyless:
+        body += (
+            f"\n\n{_n(keyless, 'game')} in the table {'has' if keyless == 1 else 'have'} no "
+            "key at all: Humble delivers "
+            f"{'it' if keyless == 1 else 'them'} to a linked store account (\"Redeem on "
+            "Epic Games\"). Reveal all leaves those out. Redeem them on humblebundle.com."
         )
     return f"Reveal all {_n(count, 'unrevealed key')}?", body, f"Reveal {_n(count, 'key')}"
 
@@ -364,6 +371,7 @@ def reveal_all_summary(
     total: int,
     unavailable: int = 0,
     out_of_stock: list[str] | None = None,
+    keyless: list[str] | None = None,
 ) -> str:
     """How a Reveal all run ended, for the Activity log (Rich markup).
 
@@ -371,7 +379,8 @@ def reveal_all_summary(
     ones (gone from Humble) and the ``out_of_stock`` titles.
     """
     out_of_stock = out_of_stock or []
-    if not revealed and not failed:
+    keyless = keyless or []
+    if not revealed and not failed and not keyless:
         return "No keys were revealed."
     color = "green" if revealed else "yellow"
     line = f"[{color}]Revealed {revealed} of {_n(total, 'key')}.[/]"
@@ -384,6 +393,11 @@ def reveal_all_summary(
         line += (
             f" Humble is out of stock for {', '.join(out_of_stock)}: try "
             f"{'it' if len(out_of_stock) == 1 else 'them'} again later."
+        )
+    if keyless:
+        line += (
+            f" {', '.join(keyless)} {'has' if len(keyless) == 1 else 'have'} no key: "
+            "Humble delivers them to a linked store account. Redeem them on humblebundle.com."
         )
     other = failed - unavailable - len(out_of_stock)
     if other:

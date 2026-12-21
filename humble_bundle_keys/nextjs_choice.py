@@ -49,6 +49,11 @@ KEY_PATTERN = re.compile(r"[A-Z0-9]{4,5}-[A-Z0-9]{4,5}-[A-Z0-9]{4,5}")
 GONE = "gone"  # Humble says the entry's page can't be found: withdrawn
 OUT_OF_STOCK = "out_of_stock"  # Humble's "Unable to Redeem ... out of stock"
 NO_BUTTON = "no_button"  # anything else: no Reveal button we recognise
+# Delivered straight to a linked store account ("Redeem on Epic Games"):
+# there is no key to reveal (issue #43). The tool never redeems these; that
+# would mean signing in to the other store.
+KEYLESS = "keyless"
+_REDEEM_ON = re.compile(r"^Redeem on (.+)$", re.IGNORECASE)
 _OUT_OF_STOCK = re.compile(r"out of stock|unable to redeem", re.IGNORECASE)
 _NOT_FOUND = ("cannot be found", "can't be found")
 
@@ -212,6 +217,38 @@ def _item_from_result(entry: dict[str, Any]) -> MonthItem | None:
     )
 
 
+def _log_entry_shape(entry: dict[str, Any]) -> None:
+    """Debug-log an entry's field names and short non-secret values.
+
+    Issue #43: the library data's marker for keyless ("Redeem on Epic Games")
+    entries isn't known yet. Never logs the key itself.
+    """
+    def shape(value: Any, depth: int = 0) -> Any:
+        if isinstance(value, dict):
+            if depth >= 3:
+                return "{...}"
+            return {
+                k: ("<hidden>" if "key" in k.lower() and "formatted" in k.lower()
+                    else shape(v, depth + 1))
+                for k, v in value.items()
+            }
+        if isinstance(value, list):
+            return [shape(v, depth + 1) for v in value[:2]]
+        if isinstance(value, str):
+            # Anything key-shaped (dash-joined runs of letters and digits) or
+            # long is hidden; machine names like "x_choice_epic_keyless" stay.
+            if len(value) > 60 or re.search(r"[A-Za-z0-9]{4,}-[A-Za-z0-9]{4,}", value):
+                return "<hidden>"
+            return value
+        return value
+
+    keys = (entry.get("entitlements") or {}).get("keys") or []
+    log.debug(
+        "Epic entry %r: entry fields %s; key entitlement %s",
+        entry.get("title"), sorted(entry.keys()), shape(keys[0] if keys else {}),
+    )
+
+
 def _month_subtitle(display: str) -> re.Pattern[str]:
     """Subtitles of one month's membership content, in every era's wording.
 
@@ -247,6 +284,8 @@ def keyed_items(bodies: list[dict[str, Any]], accept=lambda entry: True) -> list
             item = _item_from_result(entry)
             if item is None or item.entitlement_id in seen:
                 continue
+            if "epic" in item.platform.lower():
+                _log_entry_shape(entry)
             seen.add(item.entitlement_id)
             items.append(item)
     return items
@@ -633,7 +672,11 @@ def list_library_items(context: BrowserContext) -> list[MonthItem]:
 
 
 def _row(
-    item: MonthItem, key: str = "", redeemed_at: str = "", unavailable: bool = False
+    item: MonthItem,
+    key: str = "",
+    redeemed_at: str = "",
+    unavailable: bool = False,
+    keyless: bool = False,
 ) -> GameKey:
     key = key or item.key
     status = ""
@@ -641,6 +684,8 @@ def _row(
         status = "expired"
     elif not key and unavailable:
         status = "unavailable"
+    elif not key and keyless:
+        status = "keyless"
     return GameKey(
         game_title=item.title,
         platform=item.platform,
@@ -695,7 +740,8 @@ def _not_found(text: str) -> bool:
 
 
 def failure_reason(page: Page) -> str:
-    """Why the page open in ``page`` gave no key: GONE, OUT_OF_STOCK or NO_BUTTON.
+    """Why the page open in ``page`` gave no key: GONE, OUT_OF_STOCK, KEYLESS
+    or NO_BUTTON.
 
     GONE needs plain evidence (Humble's "page not found", or a redirect away
     from the library entry), so a change in Humble's markup can't make every
@@ -709,6 +755,8 @@ def failure_reason(page: Page) -> str:
     url = getattr(page, "url", "") or ""
     if url and not url.startswith(CONTENT_URL):
         return GONE
+    if keyless_store(page):
+        return KEYLESS
     # A withdrawn entry sometimes shows the game's store page at the library
     # address instead of a 404 (seen for Streets of Rage 4). Both signs must
     # hold: a store "Add to Cart", and no entitlement in the page's data.
@@ -817,10 +865,38 @@ def reveal_item(page: Page, url: str) -> bool:
                 return False
             state = read_item_state(page, url)
             return bool(state and state.key)
+        store = _redeem_on(seen)
+        if store:
+            # A keyless entry: no Reveal button is coming, so don't wait for one.
+            log.info("%s is redeemed on %s, not with a key", url, store)
+            return False
         page.wait_for_timeout(2_000)
     log.warning("No reveal button found on %s", url)
     log.warning("%s", page_summary(page, seen))
     return False
+
+
+def _redeem_on(buttons: list[str]) -> str:
+    """The store in a "Redeem on <store>" button, or ""."""
+    for text in buttons:
+        match = _REDEEM_ON.match(text.strip())
+        if match:
+            return match.group(1).strip()
+    return ""
+
+
+def keyless_store(page: Page) -> str:
+    """The store a keyless entry's page redeems on ("Epic Games"), or ""."""
+    texts = []
+    try:
+        for element in page.query_selector_all("button, [role=button]"):
+            try:
+                texts.append(re.sub(r"\s+", " ", (element.inner_text() or "")).strip())
+            except Exception:
+                continue
+    except Exception:
+        return ""
+    return _redeem_on(texts)
 
 
 def page_summary(page: Page, buttons: list[str]) -> str:
@@ -901,6 +977,7 @@ def claim_month(
             key = item.key
             redeemed_at = item.redeemed_at
             gone = False
+            no_key = False
             if not key and item.expired:
                 log.info("%s: expired before it was revealed", item.title)
             elif not key and dry_run:
@@ -934,11 +1011,17 @@ def claim_month(
                             "Humble is out of keys for %s right now. Try it again later.",
                             item.title,
                         )
+                    elif reason == KEYLESS:
+                        no_key = True
+                        log.info(
+                            "%s has no key: Humble redeems it on %s. Redeem it on "
+                            "humblebundle.com.", item.title, keyless_store(page) or "another store",
+                        )
                     else:
                         log.warning("Could not reveal %s (%s)", item.title, item.url)
                 if delay_s:
                     time.sleep(delay_s)
-            rows.append(_row(item, key, redeemed_at, unavailable=gone))
+            rows.append(_row(item, key, redeemed_at, unavailable=gone, keyless=no_key))
     finally:
         page.close()
     return rows, revealed

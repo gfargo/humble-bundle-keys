@@ -33,7 +33,7 @@ from humble_bundle_keys.auth import (
     NoBrowserError,
     get_authenticated_context,
 )
-from humble_bundle_keys.expiry import UNAVAILABLE, key_status, parse_deadline
+from humble_bundle_keys.expiry import KEYLESS, UNAVAILABLE, key_status, parse_deadline
 from humble_bundle_keys.exporter import drop_repeats, read_csv
 from humble_bundle_keys.gui import updates, words
 from humble_bundle_keys.gui.machine import under_rosetta
@@ -435,6 +435,7 @@ class Api:
                     ("unavailable", nextjs_choice.GONE),
                     ("out_of_stock", nextjs_choice.OUT_OF_STOCK),
                     ("not_revealed", nextjs_choice.NO_BUTTON),
+                    ("keyless", nextjs_choice.KEYLESS),
                 )
             }
             if not rows:
@@ -484,7 +485,9 @@ class Api:
                     browser.close()
             if revealed is None:
                 if reason == nextjs_choice.GONE:
-                    self._mark_unavailable(row, self._csv_path)
+                    self._mark(row, UNAVAILABLE, self._csv_path)
+                elif reason == nextjs_choice.KEYLESS:
+                    self._mark(row, KEYLESS, self._csv_path)
                 out = {"revealed": 0, "title": row.game_title, "reason": reason}
                 return {**out, **self._table()}
             self.report(f"[green]Revealed {row.game_title}.[/]")
@@ -507,7 +510,9 @@ class Api:
         targets, stuck = self._reveal_all_targets()
         if not targets:
             return {"ok": False, "error": words.reveal_all_nothing(stuck)}
-        title, body, button = words.reveal_all_confirm(len(targets), stuck)
+        now = datetime.now(timezone.utc)
+        keyless = sum(1 for r in self._rows if key_status(r, now) == KEYLESS)
+        title, body, button = words.reveal_all_confirm(len(targets), stuck, keyless)
         return {
             "ok": True, "count": len(targets), "title": title, "body": body, "button": button,
         }
@@ -545,7 +550,10 @@ class Api:
                 self._remember(target)
 
             def gone(row: GameKey) -> None:
-                self._mark_unavailable(row, target)
+                self._mark(row, UNAVAILABLE, target)
+
+            def no_key(row: GameKey) -> None:
+                self._mark(row, KEYLESS, target)
 
             self.report(
                 f"Revealing {len(targets)} keys, one at a time. Each one is saved to "
@@ -564,6 +572,7 @@ class Api:
                         report=self.report,
                         on_revealed=keep,
                         on_unavailable=gone,
+                        on_keyless=no_key,
                         should_stop=self._stop.is_set,
                         delay_s=3.0,
                     )
@@ -575,6 +584,7 @@ class Api:
                     len(result.revealed), result.failed, len(targets),
                     unavailable=len(result.unavailable),
                     out_of_stock=[r.game_title for r in result.out_of_stock],
+                    keyless=[r.game_title for r in result.keyless],
                 )
             )
             out = {
@@ -585,8 +595,9 @@ class Api:
                 "window_closed": result.window_closed,
                 "unavailable": len(result.unavailable),
                 "out_of_stock": len(result.out_of_stock),
+                "keyless": len(result.keyless),
             }
-            if result.revealed or result.unavailable:
+            if result.revealed or result.unavailable or result.keyless:
                 return {**out, **self._save(self._rows, target)}
             return {**out, **self._table()}
 
@@ -613,14 +624,16 @@ class Api:
                                     parse_deadline(r.redemption_deadline) or now))
         return targets, stuck
 
-    def _mark_unavailable(self, row: GameKey, target: Path | None) -> None:
-        """Mark ``row`` as gone from Humble (UNAVAILABLE) and save that, quietly.
+    def _mark(self, row: GameKey, status: str, target: Path | None) -> None:
+        """Give ``row`` the status a reveal found (UNAVAILABLE or KEYLESS) and
+        save it, quietly.
 
-        Its Reveal link goes, Reveal all skips it, and it leaves Expiring
-        soon. The next export re-reads Humble's list and clears the mark.
+        Either way its Reveal link goes and Reveal all skips it. An
+        Unavailable key leaves Expiring soon and the next export rechecks it;
+        a keyless one stays in Expiring soon and keeps its mark.
         """
         rows = [
-            replace(r, key_status=UNAVAILABLE) if r.humble_url == row.humble_url else r
+            replace(r, key_status=status) if r.humble_url == row.humble_url else r
             for r in self._rows
         ]
         if target is None:

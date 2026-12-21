@@ -255,6 +255,11 @@ def merge_with_existing(
             new.bundle_date = new.bundle_date or prev.bundle_date
             new.redemption_deadline = new.redemption_deadline or prev.redemption_deadline
             new.redeemed_on_humble = new.redeemed_on_humble or prev.redeemed_on_humble
+            # "keyless" is a fact about the entry that a reveal found out; an
+            # export that can't see it mustn't undo it (issue #43). Unlike
+            # "unavailable", which an export is meant to recheck.
+            if not new.key and not new.key_status and prev.key_status == "keyless":
+                new.key_status = "keyless"
             merged_by_id[key_id] = new
 
     return list(merged_by_id.values())
