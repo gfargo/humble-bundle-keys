@@ -320,6 +320,12 @@ def _why_not(title: str, reason: str) -> str:
             "when it withdraws a game. It's marked Unavailable, so it won't be tried "
             "again until your next export."
         )
+    if reason == nextjs_choice.KEYLESS:
+        return (
+            f"[yellow]{title} has no key to reveal:[/] Humble delivers it straight to "
+            "a linked store account (its page says \"Redeem on …\"). It's marked "
+            "keyless. Click its title to redeem it on humblebundle.com."
+        )
     if reason == nextjs_choice.OUT_OF_STOCK:
         return (
             f"[yellow]Humble is out of keys for {title} right now.[/] Humble says it "
@@ -337,6 +343,8 @@ class RevealManyResult:
     failed: int = 0  # every key not revealed, including the two lists below
     unavailable: list[GameKey] = field(default_factory=list)  # Humble: page not found
     out_of_stock: list[GameKey] = field(default_factory=list)
+    # Delivered to a linked store account, no key (#43). Not counted in failed.
+    keyless: list[GameKey] = field(default_factory=list)
     stopped: bool = False  # should_stop asked to end early
     gave_up: bool = False  # too many errors in a row
     window_closed: bool = False  # the browser window closed mid-run
@@ -349,6 +357,7 @@ def reveal_many(
     report: Report = _quiet,
     on_revealed: Callable[[GameKey, GameKey], None] = lambda old, new: None,
     on_unavailable: Callable[[GameKey], None] = lambda row: None,
+    on_keyless: Callable[[GameKey], None] = lambda row: None,
     should_stop: Callable[[], bool] = lambda: False,
     delay_s: float = 3.0,
     max_errors_in_a_row: int = 3,
@@ -408,6 +417,11 @@ def reveal_many(
                 break
             continue
         errors_in_a_row = 0
+        if new is None and reason == nextjs_choice.KEYLESS:
+            # Not a failure: there was never a key to reveal.
+            out.keyless.append(row)
+            on_keyless(row)
+            continue
         if new is None:
             out.failed += 1
             if reason == nextjs_choice.GONE:
@@ -494,6 +508,7 @@ def not_revealed_summary(where: str, failed: list[tuple[str, str]]) -> str:
     groups = [
         (nextjs_choice.GONE, "no longer on Humble, now marked Unavailable"),
         (nextjs_choice.OUT_OF_STOCK, "out of stock at Humble, try again later"),
+        (nextjs_choice.KEYLESS, "no key: redeemed on a linked store account, do it on Humble"),
         (nextjs_choice.NO_BUTTON, "no reveal button found, reveal on humblebundle.com"),
     ]
     parts = []

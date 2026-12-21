@@ -328,6 +328,7 @@ def _print_expiry_report(rows, within_days: int, now=None) -> None:
 
     from humble_bundle_keys.expiry import (
         EXPIRED,
+        KEYLESS,
         UNAVAILABLE,
         UNREVEALED,
         expiring_soon,
@@ -356,7 +357,8 @@ def _print_expiry_report(rows, within_days: int, now=None) -> None:
                 str(item.days_left(now)),
                 item.row.game_title,
                 item.row.bundle_name,
-                item.row.platform,
+                item.row.platform
+                + (" (no key: redeem on Humble)" if key_status(item.row, now) == KEYLESS else ""),
             )
         console.print(table)
         console.print(
@@ -372,6 +374,12 @@ def _print_expiry_report(rows, within_days: int, now=None) -> None:
         console.print(
             f"[dim]{statuses[EXPIRED]} key(s) passed their deadline before being revealed "
             "(key_status=expired in the CSV).[/]"
+        )
+    if statuses[KEYLESS]:
+        console.print(
+            f"[dim]{statuses[KEYLESS]} game(s) have no key: Humble delivers them to a linked "
+            "store account ('Redeem on Epic Games'). Redeem them on humblebundle.com "
+            "(key_status=keyless in the CSV).[/]"
         )
     if statuses[UNAVAILABLE]:
         console.print(

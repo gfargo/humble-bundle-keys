@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 
-from humble_bundle_keys.expiry import UNREVEALED, key_status, parse_deadline
+from humble_bundle_keys.expiry import KEYLESS, UNREVEALED, key_status, parse_deadline
 from humble_bundle_keys.models import GameKey
 from humble_bundle_keys.nextjs_choice import is_content_url
 
@@ -29,7 +29,9 @@ def row_json(row: GameKey, now: datetime) -> dict[str, Any]:
     status = key_status(row, now)
     deadline = parse_deadline(row.redemption_deadline)
     days_left = None
-    if deadline is not None and status == UNREVEALED and deadline > now:
+    # A keyless game can't be revealed, but it can still pass its redeem-by
+    # date, so Expiring soon keeps it (with a Redeem on Humble link instead).
+    if deadline is not None and status in (UNREVEALED, KEYLESS) and deadline > now:
         days_left = (deadline - now).days
     return {
         "title": row.game_title,

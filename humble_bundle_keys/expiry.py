@@ -28,6 +28,10 @@ EXPIRED = "expired"
 # reveal that found it gone; the next export, which re-reads the list, clears
 # it (and a later reveal marks it again if it's still gone).
 UNAVAILABLE = "unavailable"
+# No key exists: Humble delivers the game straight to a linked store account
+# ("Redeem on Epic Games", issue #43). Not revealable, but its redeem-by date
+# still matters, so it stays in the expiry warnings.
+KEYLESS = "keyless"
 
 _MONTHS = {
     name: number
@@ -83,7 +87,7 @@ def parse_deadline(text: str) -> datetime | None:
 
 def key_status(row: GameKey, now: datetime | None = None) -> str:
     """'revealed', 'expired' (never revealed, past its deadline), 'unavailable'
-    (see UNAVAILABLE) or 'unrevealed'.
+    (see UNAVAILABLE), 'keyless' (see KEYLESS) or 'unrevealed'.
 
     A revealed key stays 'revealed' after its deadline: the key is in the CSV.
     """
@@ -96,6 +100,8 @@ def key_status(row: GameKey, now: datetime | None = None) -> str:
     deadline = parse_deadline(row.redemption_deadline)
     if deadline is not None and deadline <= (now or datetime.now(timezone.utc)):
         return EXPIRED
+    if row.key_status == KEYLESS:
+        return KEYLESS
     return UNREVEALED
 
 
@@ -111,12 +117,13 @@ class ExpiringKey:
 def expiring_soon(
     rows: Iterable[GameKey], within_days: int, now: datetime | None = None
 ) -> list[ExpiringKey]:
-    """Unrevealed keys whose deadline falls within ``within_days``, soonest first."""
+    """Unrevealed and keyless entries whose deadline falls within ``within_days``,
+    soonest first. A keyless one can't be revealed, but it can still be lost."""
     now = now or datetime.now(timezone.utc)
     horizon = now + timedelta(days=within_days)
     found = []
     for row in rows:
-        if key_status(row, now) != UNREVEALED:
+        if key_status(row, now) not in (UNREVEALED, KEYLESS):
             continue
         deadline = parse_deadline(row.redemption_deadline)
         if deadline is not None and now < deadline <= horizon:
