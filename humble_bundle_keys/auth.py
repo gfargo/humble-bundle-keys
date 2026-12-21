@@ -198,13 +198,21 @@ def _make_private(path: Path, mode: int = 0o600) -> None:
         log.debug("Could not restrict %s: %s", path, e)
 
 
+# Every browser context asks for Humble in English. The app finds things by
+# their English wording ("Search by name", "Reveal", "page not found",
+# "Redeem on Epic Games"); a page rendered in the browser's own language
+# would hide them (issue #42, a Finnish Windows install). This sets the
+# Accept-Language header and navigator.language, not the account's settings.
+CONTEXT_OPTIONS = {"locale": "en-US"}
+
+
 def _state_exists(path: Path) -> bool:
     return path.exists() and path.stat().st_size > 0
 
 
 def _build_context_from_cookie(browser: Browser, cookie_value: str) -> BrowserContext:
     """Create a fresh context that has just the Humble session cookie set."""
-    context = browser.new_context()
+    context = browser.new_context(**CONTEXT_OPTIONS)
     context.add_cookies(
         [
             {
@@ -348,7 +356,7 @@ def _interactive_login(playwright: Playwright, state_path: Path) -> None:
     )
 
     browser = launch_browser(playwright, headless=False)
-    context = browser.new_context()
+    context = browser.new_context(**CONTEXT_OPTIONS)
     page = context.new_page()
     page.goto(LOGIN_URL, wait_until="domcontentloaded")
 
@@ -434,7 +442,7 @@ def get_authenticated_context(
         _make_private(state_path)  # saved before 0.10.5 with the default mode
         browser = launch_browser(playwright, headless=options.headless)
         try:
-            context = browser.new_context(storage_state=str(state_path))
+            context = browser.new_context(storage_state=str(state_path), **CONTEXT_OPTIONS)
         except Exception as e:
             log.warning("storage_state at %s appears corrupt (%s); will re-login.", state_path, e)
             browser.close()
@@ -459,7 +467,7 @@ def get_authenticated_context(
 
     # Re-open with the freshly saved state, this time honouring headless.
     browser = launch_browser(playwright, headless=options.headless)
-    context = browser.new_context(storage_state=str(state_path))
+    context = browser.new_context(storage_state=str(state_path), **CONTEXT_OPTIONS)
     page = context.new_page()
     if not _is_authenticated(page):
         page.close()

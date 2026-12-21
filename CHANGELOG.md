@@ -5,6 +5,12 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Export could stop with "Timeout 30000ms exceeded" right after signing in: the library's "Search by name" box was on the page, then gone by the time the app typed into it (#42, Windows 11). The app now asks Humble for its pages in English, so the wording it looks for (the search box, Reveal, "page not found") is there whatever the computer's language. If the box changes before typing, it looks for it again. If there's still no box, the error says the library couldn't be read, and the log names what the page showed instead.
+
 ## [0.11.3] — 2026-12-19
 
 ### Fixed

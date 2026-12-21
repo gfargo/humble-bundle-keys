@@ -458,22 +458,87 @@ def _open_library(page: Page, bodies: list, on_response, trigger: str):
     page.add_init_script(_CAPTURE_SEARCH_JS)
     page.on("response", on_response)
     page.goto(LIBRARY_URL, wait_until="domcontentloaded", timeout=60_000)
-    search = page.get_by_placeholder("Search by name").first
-    try:
-        search.wait_for(state="visible", timeout=30_000)
-    except Exception as exc:
-        raise LibraryUnavailable(
-            f"no library search box at {page.url} ({str(exc)[:80]})"
-        ) from exc
+    search = _find_search_box(page, timeout_ms=30_000)
     # Let the default list load first so its response is not mistaken for
     # the search result.
     _wait_for_body(page, bodies, 0, timeout_ms=10_000)
     page.wait_for_timeout(1_000)
     before = len(bodies)
-    search.fill(trigger)
+    try:
+        search.fill(trigger, timeout=15_000)
+    except Exception as exc:
+        if is_window_closed(exc):
+            raise
+        # The box was there a moment ago and has gone (issue #42): the page
+        # re-rendered. Let it settle, find the box again, and type once more.
+        log.info("The library search box changed before typing (%s); looking again",
+                 str(exc).splitlines()[0][:80])
+        try:
+            page.wait_for_load_state("networkidle", timeout=10_000)
+        except Exception:
+            pass
+        search = _find_search_box(page, timeout_ms=15_000)
+        try:
+            search.fill(trigger, timeout=15_000)
+        except Exception as again:
+            if is_window_closed(again):
+                raise
+            shown = _inputs_summary(page)
+            log.warning("The library search box stopped responding. %s", shown)
+            raise LibraryUnavailable(
+                f"the library search box at {page.url} stopped responding. {shown}"
+            ) from again
     _wait_for_body(page, bodies, before)
     page.wait_for_timeout(1_000)  # the search box debounces
     return search
+
+
+# The library's own search box first; other search inputs only as a fallback,
+# for a page whose placeholder isn't the English one.
+_SEARCH_BOX_SELECTORS = (
+    'input[placeholder="Search by name"]',
+    'main input[type="search"]',
+    'main input[placeholder]:not([type="hidden"])',
+)
+
+
+def _find_search_box(page: Page, timeout_ms: int):
+    """The library's "Search by name" box, or LibraryUnavailable saying what
+    the page showed instead (its address, heading and input placeholders)."""
+    deadline_ms = timeout_ms
+    step_ms = 1_000
+    waited = 0
+    while True:
+        for selector in _SEARCH_BOX_SELECTORS:
+            box = page.locator(selector).first
+            try:
+                if box.count() and box.is_visible():
+                    if selector != _SEARCH_BOX_SELECTORS[0]:
+                        log.info("Using the library search box %s", selector)
+                    return box
+            except Exception as exc:
+                if is_window_closed(exc):
+                    raise
+        if waited >= deadline_ms:
+            break
+        page.wait_for_timeout(step_ms)
+        waited += step_ms
+    shown = _inputs_summary(page)
+    log.warning("No library search box. %s %s", page_summary(page, []), shown)
+    raise LibraryUnavailable(f"no library search box at {page.url}. {shown}")
+
+
+def _inputs_summary(page: Page) -> str:
+    """The page's text inputs by placeholder, for the log: what the box became."""
+    try:
+        found = page.evaluate(
+            "() => [...document.querySelectorAll('input')]"
+            ".filter(i => i.type !== 'hidden')"
+            ".map(i => (i.type || 'text') + ':' + (i.placeholder || i.name || '-'))"
+        )
+    except Exception:
+        return "Its inputs couldn't be read."
+    return "Inputs on the page: " + (", ".join(found[:12]) or "none") + "."
 
 
 def _response_logger(bodies: list):
