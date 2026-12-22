@@ -269,6 +269,13 @@ def error_text(exc: BaseException, log_file: Path | None = None) -> str:
     return f"Something went wrong: {detail or type(exc).__name__}.{where}"
 
 
+def cant_save(target: Path) -> str:
+    return (
+        f"Couldn't write to {target}. It may be open in another program, like "
+        "Excel: close it there. Nothing is lost; the keys are kept in this window."
+    )
+
+
 def reveal_confirm(display: str, count: int | None) -> tuple[str, str, str]:
     """Title, body and confirm-button label for revealing one Choice month."""
     what = (

@@ -30,6 +30,7 @@ from typing import Any
 
 from playwright.sync_api import BrowserContext, Page
 
+from humble_bundle_keys.auth import is_signed_out
 from humble_bundle_keys.models import ExtractStats, GameKey
 
 log = logging.getLogger(__name__)
@@ -53,6 +54,9 @@ NO_BUTTON = "no_button"  # anything else: no Reveal button we recognise
 # there is no key to reveal (issue #43). The tool never redeems these; that
 # would mean signing in to the other store.
 KEYLESS = "keyless"
+SIGNED_OUT = "signed_out"  # Humble wants a sign-in: says nothing about the key
+WINDOW_CLOSED = "window_closed"  # the browser window closed mid-reveal
+_CRASHED = re.compile(r"something went wrong", re.IGNORECASE)
 _REDEEM_ON = re.compile(r"^Redeem on (.+)$", re.IGNORECASE)
 _OUT_OF_STOCK = re.compile(r"out of stock|unable to redeem", re.IGNORECASE)
 _NOT_FOUND = ("cannot be found", "can't be found")
@@ -496,18 +500,45 @@ def _open_library(page: Page, bodies: list, on_response, trigger: str):
     """
     page.add_init_script(_CAPTURE_SEARCH_JS)
     page.on("response", on_response)
+    try:
+        return _load_library(page, bodies, trigger)
+    except LibraryUnavailable as exc:
+        log.info("The library didn't load (%s); loading it once more", str(exc)[:160])
+        page.wait_for_timeout(3_000)
+        return _load_library(page, bodies, trigger)
+
+
+def _raise_if_crashed(page: Page) -> None:
+    """Humble's page can load, then replace itself with "Oops, something went
+    wrong!" when its own request for the list fails (issue #42)."""
+    try:
+        heading = page.inner_text("h1", timeout=1_000)
+    except Exception:
+        return
+    if _CRASHED.search(heading or ""):
+        raise LibraryUnavailable(f"Humble's library page showed an error: {heading.strip()[:80]}")
+
+
+def _load_library(page: Page, bodies: list, trigger: str):
+    """One try at loading the library and typing into its search box."""
+    loaded = len(bodies)
     page.goto(LIBRARY_URL, wait_until="domcontentloaded", timeout=60_000)
     search = _find_search_box(page, timeout_ms=30_000)
     # Let the default list load first so its response is not mistaken for
     # the search result.
-    _wait_for_body(page, bodies, 0, timeout_ms=10_000)
+    for _ in range(10):
+        if _wait_for_body(page, bodies, loaded, timeout_ms=1_000):
+            break
+        _raise_if_crashed(page)  # no list is coming: don't sit out the wait
     page.wait_for_timeout(1_000)
+    _raise_if_crashed(page)
     before = len(bodies)
     try:
         search.fill(trigger, timeout=15_000)
     except Exception as exc:
         if is_window_closed(exc):
             raise
+        _raise_if_crashed(page)
         # The box was there a moment ago and has gone (issue #42): the page
         # re-rendered. Let it settle, find the box again, and type once more.
         log.info("The library search box changed before typing (%s); looking again",
@@ -560,6 +591,7 @@ def _find_search_box(page: Page, timeout_ms: int):
                     raise
         if waited >= deadline_ms:
             break
+        _raise_if_crashed(page)
         page.wait_for_timeout(step_ms)
         waited += step_ms
     shown = _inputs_summary(page)
@@ -585,6 +617,10 @@ def _response_logger(bodies: list):
         request = response.request
         if request.method != "POST" or not request.headers.get("next-action"):
             return
+        status = getattr(response, "status", 200)
+        if status >= 400:
+            # 403 here means Humble's firewall refused the request.
+            log.warning("Humble refused the library request (HTTP %s)", status)
         try:
             text = response.text()
         except Exception:
@@ -740,8 +776,8 @@ def _not_found(text: str) -> bool:
 
 
 def failure_reason(page: Page) -> str:
-    """Why the page open in ``page`` gave no key: GONE, OUT_OF_STOCK, KEYLESS
-    or NO_BUTTON.
+    """Why the page open in ``page`` gave no key: GONE, OUT_OF_STOCK, KEYLESS,
+    SIGNED_OUT or NO_BUTTON.
 
     GONE needs plain evidence (Humble's "page not found", or a redirect away
     from the library entry), so a change in Humble's markup can't make every
@@ -750,11 +786,11 @@ def failure_reason(page: Page) -> str:
     body = _body(page)
     if _OUT_OF_STOCK.search(body):
         return OUT_OF_STOCK
-    if _not_found(body):
-        return GONE
     url = getattr(page, "url", "") or ""
-    if url and not url.startswith(CONTENT_URL):
-        return GONE
+    if _not_found(body) or (url and not url.startswith(CONTENT_URL)):
+        # A signed-out reader gets the login page, or "page not found", for
+        # every entry: that must not mark a whole library withdrawn.
+        return SIGNED_OUT if is_signed_out(page) else GONE
     if keyless_store(page):
         return KEYLESS
     # A withdrawn entry sometimes shows the game's store page at the library
@@ -958,6 +994,7 @@ def claim_month(
     max_claims: int = 100,
     delay_s: float = 1.0,
     failures: list[tuple[str, str]] | None = None,
+    skip: frozenset[str] | set[str] = frozenset(),
 ) -> tuple[list[GameKey], int]:
     """Claim/reveal one Choice month.
 
@@ -965,15 +1002,23 @@ def claim_month(
     keys, so a scheduled run can queue them again after a partial failure.
     ``max_claims`` caps reveal clicks, not rows. ``failures``, if given,
     collects ``(title, reason)`` for each game a reveal was tried on and
-    failed: GONE, OUT_OF_STOCK or NO_BUTTON.
+    failed. Entries whose URL is in ``skip`` (already known to have no key to
+    reveal) are left out: not tried, not returned, not counted in the cap.
+
+    If the window closes or the sign-in ends part way, the rows so far are
+    still returned: a revealed key can't be un-revealed, so it must reach the
+    caller.
     """
     page = context.new_page()
     rows: list[GameKey] = []
     revealed = 0
     attempts = 0
+    over = False  # the window closed or the sign-in ended: try no more
     try:
         items = list_month_items(context, slug, page=page, reset_filters=not dry_run)
         for item in items:
+            if item.url in skip and not item.key:
+                continue
             key = item.key
             redeemed_at = item.redeemed_at
             gone = False
@@ -984,22 +1029,31 @@ def claim_month(
                 log.info("%s: unrevealed (dry run, not revealing)", item.title)
             elif not key and not reveal:
                 log.info("%s: unrevealed (--no-reveal)", item.title)
+            elif not key and over:
+                pass
             elif not key and attempts >= max_claims:
                 log.info("%s: unrevealed (--max-claims %d reached)", item.title, max_claims)
             elif not key:
                 attempts += 1
-                if reveal_item(page, item.url):
-                    state = read_item_state(page, item.url)
-                    if state and state.key:
-                        revealed += 1
-                        key = state.key
-                        redeemed_at = state.redeemed_at or redeemed_at
-                    elif failures is not None:
-                        failures.append((item.title, NO_BUTTON))
-                else:
-                    reason = failure_reason(page)
+                reason = ""
+                try:
+                    if reveal_item(page, item.url):
+                        state = read_item_state(page, item.url)
+                        if state and state.key:
+                            revealed += 1
+                            key = state.key
+                            redeemed_at = state.redeemed_at or redeemed_at
+                        else:
+                            reason = NO_BUTTON
+                    else:
+                        reason = failure_reason(page)
+                except Exception as exc:
+                    reason = WINDOW_CLOSED if is_window_closed(exc) else NO_BUTTON
+                    log.warning("Revealing %s failed: %s", item.title, str(exc)[:160])
+                if reason:
                     if failures is not None:
                         failures.append((item.title, reason))
+                    over = reason in (WINDOW_CLOSED, SIGNED_OUT)
                     if reason == GONE:
                         gone = True
                         log.warning(
@@ -1017,9 +1071,13 @@ def claim_month(
                             "%s has no key: Humble redeems it on %s. Redeem it on "
                             "humblebundle.com.", item.title, keyless_store(page) or "another store",
                         )
+                    elif reason == SIGNED_OUT:
+                        log.warning("Humble has signed you out. Stopped at %s.", item.title)
+                    elif reason == WINDOW_CLOSED:
+                        log.warning("The browser window was closed. Stopped at %s.", item.title)
                     else:
                         log.warning("Could not reveal %s (%s)", item.title, item.url)
-                if delay_s:
+                if delay_s and not over:
                     time.sleep(delay_s)
             rows.append(_row(item, key, redeemed_at, unavailable=gone, keyless=no_key))
     finally:

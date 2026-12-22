@@ -104,7 +104,7 @@ def test_a_box_that_vanishes_before_typing_is_found_again(monkeypatch):
 
 def test_a_box_that_keeps_failing_is_a_library_error_not_a_timeout(monkeypatch):
     monkeypatch.setattr(nextjs_choice, "_wait_for_body", lambda *a, **k: True)
-    page = FakePage({ENGLISH}, vanish_on_fill=2)
+    page = FakePage({ENGLISH}, vanish_on_fill=4)  # two loads, two tries each
     with pytest.raises(LibraryUnavailable) as caught:
         nextjs_choice._open_library(page, [], lambda r: None, "May 2025")
     assert "stopped responding" in str(caught.value) and "Hae nimellä" in str(caught.value)

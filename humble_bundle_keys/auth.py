@@ -332,6 +332,23 @@ def _session_level(context: BrowserContext) -> str | None:
     return str(body.get("authenticator_assurance_level") or UNKNOWN_LEVEL)
 
 
+def is_signed_out(page: Page) -> bool:
+    """True if ``page`` plainly shows that Humble has signed us out.
+
+    Either it is on a login page, or the login service reports no session.
+    (A bare HUMBLE_SESSION_COOKIE isn't known to that service, so only the
+    page counts then.) Unsure means False.
+    """
+    if _on_login_page(getattr(page, "url", "") or ""):
+        return True
+    if os.environ.get("HUMBLE_SESSION_COOKIE", "").strip():
+        return False
+    try:
+        return _session_level(page.context) is None
+    except Exception:
+        return False
+
+
 def _login_finished(level: str | None, on_store_for_ms: int) -> bool:
     """Decide whether the interactive login is over.
 
