@@ -5,6 +5,18 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `--reveal-all` on the command line: reveals every unrevealed key in the library, as the desktop app's Reveal all does. It reads the library, says how many keys it found, asks (unless `--yes`), then works through them in a visible browser window, soonest deadline first. Each key is merged into `--output` as soon as it's revealed, so Ctrl-C loses nothing. `--dry-run` lists the keys instead, and `--max-claims` (default 100) caps the run. The exit code is 1 when the run ended early, because the window closed, Humble signed you out, or errors repeated.
+- Desktop app: the table, the counts and Expiring soon update after each key during a Reveal all, and the line beside the buttons says which key it's on ("Revealing key 3 of 40").
+
+### Changed
+
+- `--browser-claim` without a month, which found nothing since Humble removed its order API, now says so and points to `--reveal-all`.
+- README: describes how the tool works on the redesigned site. It still recommended commands that stopped working in November.
+
 ## [0.12.1] — 2026-12-22
 
 ### Fixed

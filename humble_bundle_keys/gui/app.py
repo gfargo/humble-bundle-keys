@@ -33,7 +33,7 @@ from humble_bundle_keys.auth import (
     NoBrowserError,
     get_authenticated_context,
 )
-from humble_bundle_keys.expiry import KEYLESS, UNAVAILABLE, key_status, parse_deadline
+from humble_bundle_keys.expiry import KEYLESS, UNAVAILABLE, key_status
 from humble_bundle_keys.exporter import drop_repeats, merge_with_existing, read_csv
 from humble_bundle_keys.gui import updates, words
 from humble_bundle_keys.gui.machine import under_rosetta
@@ -513,7 +513,7 @@ class Api:
 
     def reveal_all_prompt(self) -> dict[str, Any]:
         """What the page asks before revealing every unrevealed key."""
-        targets, stuck = self._reveal_all_targets()
+        targets, stuck = flows.reveal_targets(self._rows)
         if not targets:
             return {"ok": False, "error": words.reveal_all_nothing(stuck)}
         now = datetime.now(timezone.utc)
@@ -534,7 +534,7 @@ class Api:
             return {"ok": False, "cancelled": True}
 
         def work():
-            targets, _ = self._reveal_all_targets()
+            targets, _ = flows.reveal_targets(self._rows)
             if count:
                 targets = targets[:count]
             if not targets:
@@ -553,12 +553,18 @@ class Api:
                 rows = [new if r.humble_url == old.humble_url else r for r in self._rows]
                 # Merge into the file after every key; see the docstring.
                 self._save_quietly(rows, target)
+                self._show_table()
 
             def gone(row: GameKey) -> None:
                 self._mark(row, UNAVAILABLE, target)
+                self._show_table()
 
             def no_key(row: GameKey) -> None:
                 self._mark(row, KEYLESS, target)
+                self._show_table()
+
+            def progress(i: int, total: int) -> None:
+                self._js(f"window.hbk && window.hbk.progress({i}, {total})")
 
             self.report(
                 f"Revealing {len(targets)} keys, one at a time. Each one is saved to "
@@ -578,6 +584,7 @@ class Api:
                         on_revealed=keep,
                         on_unavailable=gone,
                         on_keyless=no_key,
+                        on_key=progress,
                         should_stop=self._stop.is_set,
                         delay_s=3.0,
                     )
@@ -614,20 +621,9 @@ class Api:
         self.report("Stopping after the current key...")
         return {"ok": True}
 
-    def _reveal_all_targets(self) -> tuple[list[GameKey], int]:
-        """(rows Reveal all would reveal, unrevealed rows it can't reach)."""
-        now = datetime.now(timezone.utc)
-        targets, stuck = [], 0
-        for row in self._rows:
-            info = row_json(row, now)
-            if info["revealable"]:
-                targets.append(row)
-            elif info["status"] == "unrevealed":
-                stuck += 1
-        # The keys that run out first go first, in case the run is stopped.
-        targets.sort(key=lambda r: (parse_deadline(r.redemption_deadline) is None,
-                                    parse_deadline(r.redemption_deadline) or now))
-        return targets, stuck
+    def _show_table(self) -> None:
+        """Redraw the table in the middle of a run, so each key shows as it lands."""
+        self._js(f"window.hbk && window.hbk.rows({json.dumps(self._table())})")
 
     def _mark(self, row: GameKey, status: str, target: Path | None) -> None:
         """Give ``row`` the status a reveal found (UNAVAILABLE or KEYLESS) and

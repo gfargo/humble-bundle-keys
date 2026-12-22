@@ -169,6 +169,14 @@ def _build_parser() -> argparse.ArgumentParser:
         "after it the key can no longer be revealed. 0 turns the list off.",
     )
     p.add_argument(
+        "--reveal-all",
+        action="store_true",
+        help="Reveal every unrevealed key in the library, soonest deadline first, in a "
+        "visible browser window. Asks first (unless --yes). Each key is merged into "
+        "--output as soon as it's revealed, so Ctrl-C loses nothing. --max-claims caps "
+        "the run; --dry-run only lists what it would reveal. MUTATES state.",
+    )
+    p.add_argument(
         "--claim-choice",
         action="store_true",
         help="Also claim Humble Choice subscription games via the two-step "
@@ -199,8 +207,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--max-claims",
         type=int,
         default=100,
-        help="Hard cap on Choice claims per run (when --claim-choice or "
-        "--browser-claim is set). Default: 100.",
+        help="Hard cap on reveals and claims per run (--reveal-all, --claim-choice "
+        "and --browser-claim). Default: 100.",
     )
     p.add_argument(
         "--claim-delay-s",
@@ -362,8 +370,8 @@ def _print_expiry_report(rows, within_days: int, now=None) -> None:
             )
         console.print(table)
         console.print(
-            "[yellow]Reveal these on Humble before the deadline, or run "
-            "--browser-claim --membership-only <month> for each month.[/]"
+            "[yellow]Reveal these on Humble before the deadline, or run --reveal-all "
+            "(every key) or --browser-claim --membership-only <month> (one month).[/]"
         )
     elif statuses[UNREVEALED]:
         console.print(
@@ -680,6 +688,121 @@ def _gui_main(argv: list[str]) -> int:
     return run(debug=args.debug)
 
 
+def _reveal_all(opts: flows.RunOptions, output: Path, expiring_within: int) -> int:
+    """--reveal-all: read the library, ask, then reveal and save key by key.
+
+    Always merges into ``output``: it writes after every key, and a run that
+    overwrote the file could drop keys saved earlier. Returns the exit code.
+    """
+    from dataclasses import replace
+
+    from humble_bundle_keys.auth import get_authenticated_context
+    from humble_bundle_keys.expiry import KEYLESS, UNAVAILABLE
+    from humble_bundle_keys.gui import words
+
+    read_only = replace(opts, scraper="library", dry_run=True, reveal_keys=False)
+    with sync_playwright() as p:
+        try:
+            found = flows.collect(p, read_only, report=console.print)
+        except AuthError as e:
+            console.print(f"[red]Auth error:[/] {e}")
+            return 2
+        except LibraryUnavailable as e:
+            console.print(f"[red]Couldn't read your library:[/] {e}")
+            return 1
+        try:
+            rows, _ = flows.export(found.rows, output, merge=True)
+        except OSError as e:
+            console.print(
+                f"[red]Couldn't write {output} ({e}), so nothing was revealed.[/] If it's "
+                "open in another program, like Excel, close it there and try again."
+            )
+            return 1
+        targets, stuck = flows.reveal_targets(rows)
+        if not targets:
+            console.print("[green]Nothing to reveal:[/] no unrevealed key in your library.")
+            _print_expiry_report(rows, expiring_within)
+            return 0
+        total = len(targets)
+        targets = targets[: opts.max_claims]
+        line = f"\n[bold]--reveal-all:[/] [cyan]{total}[/] unrevealed key(s)"
+        if total > len(targets):
+            line += f"; this run stops after {len(targets)} (--max-claims)"
+        if stuck:
+            line += f"; {stuck} more can't be reached from an old CSV row"
+        console.print(line + ". Soonest deadline first.")
+        if opts.dry_run:
+            for row in targets:
+                console.print(f"  {row.game_title} [dim]({row.bundle_name})[/]", highlight=False)
+            console.print("[dim]Dry run: nothing was revealed.[/]")
+            return 0
+        console.print(
+            f"[yellow]{flows.MUTATION_WARNING}: Humble counts a game as claimed once its key "
+            "is shown, and that can't be undone.[/]"
+        )
+        if not opts.yes and not _terminal_confirm(""):
+            console.print("[yellow]Cancelled. Nothing was revealed.[/]")
+            return 0
+
+        def save(old, new) -> None:
+            nonlocal rows
+            rows = [new if r.humble_url == old.humble_url else r for r in rows]
+            try:
+                rows, _ = flows.export(rows, output, merge=True)
+            except OSError as e:
+                console.print(
+                    f"[yellow]Couldn't write {output} ({e}).[/] Close it in other programs. "
+                    "The key is kept and written with the next one."
+                )
+
+        try:
+            browser, context = get_authenticated_context(p, flows.auth_options(opts, False))
+        except AuthError as e:
+            console.print(f"[red]Auth error:[/] {e}")
+            return 2
+        result = None
+        try:
+            result = flows.reveal_many(
+                context,
+                targets,
+                report=console.print,
+                on_revealed=save,
+                on_unavailable=lambda row: save(row, replace(row, key_status=UNAVAILABLE)),
+                on_keyless=lambda row: save(row, replace(row, key_status=KEYLESS)),
+                delay_s=opts.claim_delay_s,
+            )
+        except KeyboardInterrupt:
+            console.print("\n[yellow]Stopped.[/] The keys revealed so far are saved.")
+        finally:
+            for thing in (context, browser):
+                try:
+                    thing.close()
+                except Exception:
+                    pass
+    try:
+        rows, _ = flows.export(rows, output, merge=True)
+    except OSError as e:
+        # The last word on a file still locked: put the keys somewhere.
+        spare = output.with_name(f"{output.stem}-revealed{output.suffix}")
+        rows, _ = flows.export(rows, spare, merge=True)
+        console.print(f"[red]Couldn't write {output} ({e}).[/] Your keys are in {spare}.")
+        output = spare
+    if result is not None:
+        console.print(
+            words.reveal_all_summary(
+                len(result.revealed), result.failed, len(targets),
+                unavailable=len(result.unavailable),
+                out_of_stock=[r.game_title for r in result.out_of_stock],
+                keyless=[r.game_title for r in result.keyless],
+            )
+        )
+    console.print(f"[green]CSV:[/] {output.resolve()}")
+    _print_expiry_report(rows, expiring_within)
+    if result is None:
+        return 130
+    return 1 if result.gave_up or result.window_closed or result.signed_out else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     # Subcommand dispatch: `humble-bundle-keys diagnose ...`, `humble-bundle-keys logout ...`
@@ -704,6 +827,18 @@ def main(argv: list[str] | None = None) -> int:
                 f"--membership-only {args.membership_only!r} is not a month like "
                 "'may-2025' (month name, hyphen, four-digit year)."
             )
+    if args.reveal_all:
+        for flag, used in (
+            ("--claim-choice", args.claim_choice),
+            ("--browser-claim", args.browser_claim),
+            ("--membership-only", args.membership_only is not None),
+            ("--no-reveal", not args.reveal_keys),
+            ("--scraper api", args.scraper == "api"),
+        ):
+            if used:
+                parser.error(f"--reveal-all can't be combined with {flag}.")
+        if args.max_claims < 1:
+            parser.error("--max-claims must be at least 1 with --reveal-all.")
     if args.scraper == "dom":
         parser.error(
             "--scraper dom read Humble's old keys page, which went away in the "
@@ -746,6 +881,12 @@ def main(argv: list[str] | None = None) -> int:
         claim_delay_s=args.claim_delay_s,
         yes=args.yes,
     )
+
+    if args.reveal_all:
+        code = _reveal_all(opts, args.output, args.expiring_within)
+        if log_file:
+            console.print(f"[dim]Run log:[/] [dim]{log_file}[/]")
+        return code
 
     with sync_playwright() as p:
         try:

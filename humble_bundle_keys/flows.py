@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
 from pathlib import Path
 
 from playwright.sync_api import Playwright
@@ -27,9 +28,10 @@ from humble_bundle_keys.auth import (
 )
 from humble_bundle_keys.browser_choice import BrowserChoiceClaimer, BrowserClaimOptions
 from humble_bundle_keys.choice import ChoiceClaimer, ChoiceOptions
+from humble_bundle_keys.expiry import UNREVEALED, key_status, parse_deadline
 from humble_bundle_keys.exporter import drop_repeats, merge_with_existing, write_csv
 from humble_bundle_keys.models import ExtractStats, GameKey
-from humble_bundle_keys.nextjs_choice import LibraryUnavailable
+from humble_bundle_keys.nextjs_choice import LibraryUnavailable, is_content_url
 
 log = logging.getLogger(__name__)
 
@@ -255,9 +257,9 @@ def collect(
         if opts.browser_claim:
             if api is None and not opts.membership_only:
                 report(
-                    "[red]--browser-claim requires the API scraper "
-                    "(uses its order list to derive membership slugs), or an "
-                    "explicit --membership-only month.[/]"
+                    "[red]--browser-claim needs a month on Humble's redesigned site:[/] "
+                    "add --membership-only may-2025, say. To reveal every key you have, "
+                    "use --reveal-all instead."
                 )
             elif claims_used >= opts.max_claims:
                 report(
@@ -381,6 +383,20 @@ class RevealManyResult:
     signed_out: bool = False  # Humble asked for a sign-in mid-run
 
 
+def reveal_targets(rows: list[GameKey], now: datetime | None = None) -> tuple[list[GameKey], int]:
+    """(rows Reveal all would reveal, unrevealed rows it can't reach).
+
+    Soonest deadline first, in case the run is stopped. A row from a CSV
+    written before 0.7 links to a whole order, so its key can't be reached.
+    """
+    now = now or datetime.now(timezone.utc)
+    unrevealed = [row for row in rows if key_status(row, now) == UNREVEALED]
+    targets = [row for row in unrevealed if is_content_url(row.humble_url)]
+    latest = datetime.max.replace(tzinfo=timezone.utc)
+    targets.sort(key=lambda row: parse_deadline(row.redemption_deadline) or latest)
+    return targets, len(unrevealed) - len(targets)
+
+
 def reveal_many(
     context,
     rows: list[GameKey],
@@ -389,6 +405,7 @@ def reveal_many(
     on_revealed: Callable[[GameKey, GameKey], None] = lambda old, new: None,
     on_unavailable: Callable[[GameKey], None] = lambda row: None,
     on_keyless: Callable[[GameKey], None] = lambda row: None,
+    on_key: Callable[[int, int], None] = lambda i, total: None,
     should_stop: Callable[[], bool] = lambda: False,
     delay_s: float = 3.0,
     max_errors_in_a_row: int = 3,
@@ -400,6 +417,7 @@ def reveal_many(
     save it straight away: a run stopped half way keeps what it revealed.
     ``on_unavailable(row)`` runs for a key whose page Humble says is gone, so
     the caller can mark it and stop offering it.
+    ``on_key(i, total)`` runs as each key starts, for a progress display.
     ``should_stop()`` is checked before each key. A key that can't be
     revealed is counted and skipped; ``max_errors_in_a_row`` exceptions in a
     row (the sign-in expired, the window was closed) end the run.
@@ -422,6 +440,7 @@ def reveal_many(
             break
         if i > 1 and delay_s:
             sleep(delay_s)  # be polite to Humble between pages
+        on_key(i, total)
         report(f"Key {i} of {total}:")
         try:
             new, reason = reveal_one_result(context, row, report=report)

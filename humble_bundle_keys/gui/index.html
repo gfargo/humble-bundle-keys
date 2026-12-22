@@ -394,6 +394,13 @@ window.hbk = {
     while (log.childNodes.length > 500) log.removeChild(log.firstChild);
     if (atBottom) log.scrollTop = log.scrollHeight;
   },
+  /* Reveal all, as it goes: the table after each key, and which key it's on. */
+  rows(r) { setRows(r); },
+  progress(i, total) {
+    if (!S.task) return;
+    S.task.working = `Revealing key ${i} of ${total} in the browser window`;
+    tick();
+  },
 };
 
 /* Menu bar commands (gui/menus.py). Each does what its button does. */
@@ -604,6 +611,7 @@ function renderExpiring() {
 
 /* The toolbar's Reveal all button says how many keys it would reveal. */
 function renderRevealAll() {
+  if (S.busy) return;  // keep "Revealing…" while the table updates mid-run
   const b = $("reveal-all");
   const n = S.rows.filter((r) => r.revealable).length;
   const stuck = S.rows.filter((r) => r.status === "unrevealed" && !r.revealable).length;
