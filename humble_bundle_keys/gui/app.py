@@ -34,7 +34,7 @@ from humble_bundle_keys.auth import (
     get_authenticated_context,
 )
 from humble_bundle_keys.expiry import KEYLESS, UNAVAILABLE, key_status, parse_deadline
-from humble_bundle_keys.exporter import drop_repeats, read_csv
+from humble_bundle_keys.exporter import drop_repeats, merge_with_existing, read_csv
 from humble_bundle_keys.gui import updates, words
 from humble_bundle_keys.gui.machine import under_rosetta
 from humble_bundle_keys.gui.menus import app_menus
@@ -402,6 +402,11 @@ class Api:
         if not confirmed:
             return {"ok": False, "cancelled": True}
         count = self._unrevealed_in(slug)
+        now = datetime.now(timezone.utc)
+        # Known to have no key to reveal: they'd use up the count asked about.
+        skip = {
+            r.humble_url for r in self._rows if key_status(r, now) in (UNAVAILABLE, KEYLESS)
+        }
 
         def work():
             opts = flows.RunOptions(
@@ -424,10 +429,10 @@ class Api:
                     rows, revealed = flows.claim_month(
                         context, opts, report=self.report, confirm=self.confirm,
                         failures=failed,
+                        skip=skip,
                     )
                 finally:
-                    context.close()
-                    browser.close()
+                    _close(context, browser)
             # Which games weren't revealed, by reason, for the status line.
             names = {
                 key: [title for title, reason in failed if reason == wanted]
@@ -436,6 +441,8 @@ class Api:
                     ("out_of_stock", nextjs_choice.OUT_OF_STOCK),
                     ("not_revealed", nextjs_choice.NO_BUTTON),
                     ("keyless", nextjs_choice.KEYLESS),
+                    ("signed_out", nextjs_choice.SIGNED_OUT),
+                    ("window_closed", nextjs_choice.WINDOW_CLOSED),
                 )
             }
             if not rows:
@@ -481,8 +488,7 @@ class Api:
                 try:
                     revealed, reason = flows.reveal_one_result(context, row, report=self.report)
                 finally:
-                    context.close()
-                    browser.close()
+                    _close(context, browser)
             if revealed is None:
                 if reason == nextjs_choice.GONE:
                     self._mark(row, UNAVAILABLE, self._csv_path)
@@ -546,8 +552,7 @@ class Api:
                 # one game each have their own library page.
                 rows = [new if r.humble_url == old.humble_url else r for r in self._rows]
                 # Merge into the file after every key; see the docstring.
-                self._rows, _ = flows.export(rows, target, merge=True)
-                self._remember(target)
+                self._save_quietly(rows, target)
 
             def gone(row: GameKey) -> None:
                 self._mark(row, UNAVAILABLE, target)
@@ -577,8 +582,7 @@ class Api:
                         delay_s=3.0,
                     )
                 finally:
-                    context.close()
-                    browser.close()
+                    _close(context, browser)
             self.report(
                 words.reveal_all_summary(
                     len(result.revealed), result.failed, len(targets),
@@ -593,6 +597,7 @@ class Api:
                 "stopped": result.stopped,
                 "gave_up": result.gave_up,
                 "window_closed": result.window_closed,
+                "signed_out": result.signed_out,
                 "unavailable": len(result.unavailable),
                 "out_of_stock": len(result.out_of_stock),
                 "keyless": len(result.keyless),
@@ -639,7 +644,19 @@ class Api:
         if target is None:
             self._rows = rows
             return
-        self._rows, _ = flows.export(rows, target, merge=True)
+        self._save_quietly(rows, target)
+
+    def _save_quietly(self, rows: list[GameKey], target: Path) -> None:
+        """Save in the middle of a run. If the file can't be written (Excel
+        locks an open CSV on Windows), keep the rows here and carry on: the
+        next save, or the one at the end, has them all."""
+        self._rows = drop_repeats(rows)
+        try:
+            self._rows, _ = flows.export(rows, target, merge=True)
+        except OSError as e:
+            log.debug("Couldn't save to %s: %s", target, e)
+            self.report(f"[yellow]{words.cant_save(target)}[/]")
+            return
         self._remember(target)
 
     def _revealable(self, url: str) -> GameKey | str:
@@ -684,9 +701,24 @@ class Api:
         return path
 
     def _save(self, rows: list[GameKey], target: Path) -> dict[str, Any]:
-        existed = target.exists()
-        # Merge, so a key saved in an earlier export is never lost.
-        self._rows, n = flows.export(rows, target, merge=True)
+        while True:
+            existed = target.exists()
+            try:
+                # Merge, so a key saved in an earlier export is never lost.
+                self._rows, n = flows.export(rows, target, merge=True)
+                break
+            except OSError as e:
+                log.debug("Couldn't save to %s: %s", target, e)
+                self._rows = rows = _merged_if_readable(rows, target)
+                self.report(f"[red]{words.cant_save(target)}[/]")
+                other = self._ask_save_path()
+                if other is None:
+                    self.report(
+                        "[yellow]Your keys are shown here but not saved.[/] Close the file "
+                        "in the other program, then click Export my keys."
+                    )
+                    return self._table()
+                target = other
         self._remember(target)
         kept = " Keys already in that file were kept." if existed else ""
         self.report(f"[green]Saved {n} keys to {target}.[/]{kept} {self._split()}")
@@ -709,8 +741,27 @@ class Api:
         self._save_settings()
 
 
+def _close(context, browser) -> None:
+    """Close both, whatever state they're in: the reader may have closed the
+    window, and that must not lose the keys a reveal just returned."""
+    for thing in (context, browser):
+        try:
+            thing.close()
+        except Exception as e:
+            log.debug("Closing the browser: %s", e)
+
+
 def _not_a_month(slug: str) -> str:
     return f'"{slug}" isn\'t a month. Type a month and year, like May 2025.'
+
+
+def _merged_if_readable(rows: list[GameKey], target: Path) -> list[GameKey]:
+    """``rows`` with what ``target`` already holds, so saving somewhere else
+    instead doesn't leave its keys behind."""
+    try:
+        return merge_with_existing(drop_repeats(rows), target)
+    except OSError:
+        return drop_repeats(rows)
 
 
 def _short_date(when: datetime) -> str:

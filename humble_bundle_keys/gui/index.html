@@ -770,6 +770,8 @@ function notRevealedNames(r) {
     ? `${list.slice(0, 2).map(esc).join(", ")} and ${list.length - 2} more`
     : list.map(esc).join(" and ");
   const parts = [];
+  if ((r.signed_out || []).length) parts.push("Humble signed you out: sign in, then run it again.");
+  if ((r.window_closed || []).length) parts.push("The browser window was closed, so it stopped early.");
   const gone = r.unavailable || [], stock = r.out_of_stock || [], other = r.not_revealed || [], keyless = r.keyless || [];
   if (gone.length) parts.push(`${names(gone)} ${gone.length === 1 ? "is" : "are"} no longer on Humble (now Unavailable).`);
   if (stock.length) parts.push(`Out of stock, try later: ${names(stock)}.`);
@@ -809,6 +811,7 @@ function notRevealed(r) {
   const t = esc(r.title);
   if (r.reason === "gone") return `<b>${t} isn't on Humble any more.</b> Marked Unavailable.`;
   if (r.reason === "out_of_stock") return `<b>Humble is out of keys for ${t}.</b> Try again later.`;
+  if (r.reason === "signed_out") return `<b>Humble signed you out.</b> Sign in, then reveal ${t} again.`;
   if (r.reason === "keyless") return `<b>${t} has no key to reveal.</b> It's redeemed on a linked store account: click its title.`;
   return `<b>${t} wasn't revealed.</b> See Activity for why.`;
 }
@@ -828,6 +831,7 @@ async function revealAll() {
       (r) => {
         const saved = r.revealed && S.csv ? " Saved to your CSV." : "";
         if (r.stopped) return `<b>Stopped. Revealed ${plural(r.revealed, "key")}.</b>${saved}`;
+        if (r.signed_out) return `<b>Humble signed you out. Revealed ${plural(r.revealed, "key")}.</b>${saved} Sign in, then run it again.`;
         if (r.window_closed) return `<b>The browser window was closed. Revealed ${plural(r.revealed, "key")}.</b>${saved} Leave it open next time; it closes by itself.`;
         if (r.gave_up) return `<b>Stopped after repeated errors. Revealed ${plural(r.revealed, "key")}.</b>${saved} See Activity.`;
         const gone = r.unavailable ? ` ${plural(r.unavailable, "key")} ${r.unavailable === 1 ? "is" : "are"} no longer on Humble (now Unavailable).` : "";

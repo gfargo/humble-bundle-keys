@@ -5,6 +5,16 @@ All notable changes to `humble-bundle-keys` will be documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Export: when Humble's library page replaces itself with "Oops, something went wrong!", the app loads it once more, then tries again in a visible browser window (#42, #28). The hidden browser an export normally uses may be what Humble's firewall refuses; the log now records the HTTP status of a refused library request. Runs with `--no-interactive` never open a window. This replaces 0.12.0's guess that the page's language was the cause.
+- Being signed out part way through a reveal no longer marks keys Unavailable. The login page, and the "page not found" a signed-out reader can get, were taken for withdrawn games, so a Reveal all could mark every remaining key. The run now stops and asks you to sign in. (An export clears any marks made by mistake.)
+- Reveal a Choice month: games already marked Unavailable or On Epic no longer use up the number of keys the app asked about, which could leave a real key unrevealed.
+- Reveal a Choice month: if the browser window closes or Humble signs you out part way, the keys already revealed are saved. They used to be dropped until the next export.
+- Desktop app: a CSV that can't be written (Excel locks an open file on Windows) no longer stops Reveal all or loses the key just revealed. The keys stay in the window and are saved with the next key. If the file is still locked at the end, the app offers to save somewhere else.
+
 ## [0.12.0] — 2026-12-20
 
 ### Added
