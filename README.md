@@ -43,9 +43,9 @@ humble-bundle-keys
 # Recommended first-time flow: read-only preview before anything mutates.
 humble-bundle-keys --dry-run -v
 
-# The full thing: extract everything, reveal pre-allocated keys, drive
-# Humble Choice membership pages to claim subscription games.
-humble-bundle-keys --browser-claim --max-claims 200 -v
+# Reveal every unrevealed key you have, soonest deadline first. Asks first,
+# opens a browser window, and saves each key as it goes.
+humble-bundle-keys --reveal-all
 ```
 
 After the run, your CSV is at `./humble-bundle-keys.csv` and a full DEBUG-level log is at `~/.humble-bundle-keys/runs/run-<timestamp>.log`.
@@ -106,9 +106,9 @@ The app checks GitHub for a newer release when it opens, at most once a day, and
 ## What it does
 
 1. **Logs you in once** in a real Chromium window (so 2FA works normally) and saves the session for reuse.
-2. **Walks every order in your library** via Humble's private JSON API.
-3. **Reveals already-allocated keys** by calling Humble's "Redeem" endpoint on each unrevealed entry.
-4. **Claims Humble Choice subscription games** via API or browser-driven flows.
+2. **Reads every key in your library** from Humble's library pages. This changes nothing on your account.
+3. **Warns you before keys expire**: unrevealed keys close to their reveal deadline are listed first.
+4. **Reveals keys when you ask**: every unrevealed key, or one Humble Choice month.
 5. **Writes everything to a CSV** with one row per key.
 
 ## What it doesn't do
@@ -120,39 +120,26 @@ The app checks GitHub for a newer release when it opens, at most once a day, and
 
 ---
 
-## Three extraction modes
+## Reading and revealing
 
-| Mode | Flag | Speed | Catches |
-| --- | --- | --- | --- |
-| Default reveal | *(none)* | Fast | Bundle keys, revealed Choice/Monthly keys |
-| Choice API claim | `--claim-choice` | Fast | Modern Choice months (key not yet allocated) |
-| Browser claim | `--browser-claim` | Slow | Everything, including legacy "pick N of M" months |
+| What you want | Command | Changes your account? |
+| --- | --- | --- |
+| Every key in a CSV, plus a warning for keys about to expire | `humble-bundle-keys --merge` | No |
+| See what Reveal all would do | `humble-bundle-keys --reveal-all --dry-run` | No |
+| Reveal every unrevealed key | `humble-bundle-keys --reveal-all` | Yes |
+| Reveal one Humble Choice month | `humble-bundle-keys --browser-claim --membership-only may-2025` | Yes |
 
-```bash
-# Combined run: API reveal + browser claim, all in one go.
-humble-bundle-keys --browser-claim --max-claims 200 --merge -v
-```
+`--reveal-all` asks before it starts and opens a visible browser window, because Humble refuses reveals from a hidden one. Keys go soonest deadline first, and each is merged into the CSV as soon as it's revealed, so Ctrl-C loses nothing. It stops after 100 keys unless you raise `--max-claims`. Once a key is shown, Humble counts that game as claimed, and that can't be undone.
 
-### On Humble's redesigned site (since November 2026)
+Some games can't be revealed. The CSV's `key_status` says why: `unavailable` (Humble has withdrawn it) or `keyless` (Humble delivers it straight to an Epic Games account, so there is no key).
 
-Humble moved the library to `/home/library`; the old keys page and order API are gone. On the new site:
-
-- A plain run reads **every key in the library** from the new pages (`--scraper library`, which `auto` picks once the old API answers 404). This path is read-only: it never reveals keys.
-- To reveal a month's unrevealed keys, run `--browser-claim --membership-only <month>`, e.g. `--membership-only may-2025`.
-
-```bash
-# Everything in the library, plus a warning for keys about to expire.
-humble-bundle-keys --merge
-
-# Reveal one month's keys (opens a browser window).
-humble-bundle-keys --browser-claim --membership-only may-2025
-```
+**Since Humble's November 2026 redesign** the old keys page and order API are gone. `--claim-choice`, and `--browser-claim` without a month, depended on them and no longer find anything.
 
 ### Reveal deadlines
 
 Humble gives recent Choice games a date by which the key must be revealed (roughly 6 to 12 months after the month). After it the library shows "Key expired" and the key is gone. Older keys have no deadline.
 
-- The CSV's `key_status` column says `revealed`, `unrevealed` or `expired` (never revealed, past its deadline). `redemption_deadline` holds the date.
+- The CSV's `key_status` column says `revealed`, `unrevealed`, `expired` (never revealed, past its deadline), `unavailable` or `keyless`. `redemption_deadline` holds the date.
 - After each run, unrevealed keys whose deadline falls within 30 days are listed, soonest first. Change the window with `--expiring-within DAYS` (`0` turns it off).
 
 📖 **[Full documentation →](https://github.com/gfargo/humble-bundle-keys/wiki)**
@@ -166,7 +153,7 @@ Comprehensive documentation is available on the **[GitHub Wiki](https://github.c
 - **[Installation](https://github.com/gfargo/humble-bundle-keys/wiki/Installation)** — Install the tool and dependencies
 - **[Quick Start](https://github.com/gfargo/humble-bundle-keys/wiki/Quick-Start)** — First run walkthrough
 - **[Authentication](https://github.com/gfargo/humble-bundle-keys/wiki/Authentication)** — Sessions, CI usage, troubleshooting login
-- **[Extraction Modes](https://github.com/gfargo/humble-bundle-keys/wiki/Extraction-Modes)** — The three modes explained in depth
+- **[Extraction Modes](https://github.com/gfargo/humble-bundle-keys/wiki/Extraction-Modes)** — Reading and revealing, in depth
 - **[CLI Reference](https://github.com/gfargo/humble-bundle-keys/wiki/CLI-Reference)** — All flags and subcommands
 - **[Output Format](https://github.com/gfargo/humble-bundle-keys/wiki/Output-Format)** — CSV columns and merge behavior
 - **[What's Claimable](https://github.com/gfargo/humble-bundle-keys/wiki/What's-Claimable)** — Key categories and recoverability
@@ -181,8 +168,9 @@ Comprehensive documentation is available on the **[GitHub Wiki](https://github.c
 | Flag | What it does |
 | --- | --- |
 | `--dry-run` | Read-only. Walk everything, don't reveal or claim. |
-| `--browser-claim` | Drive membership pages to claim Choice games. |
-| `--max-claims N` | Hard cap on claims per run. Default 100. |
+| `--reveal-all` | Reveal every unrevealed key, saving each one as it goes. |
+| `--browser-claim` | Reveal one Choice month; needs `--membership-only`. |
+| `--max-claims N` | Hard cap on reveals per run. Default 100. |
 | `--merge` | Merge with existing CSV instead of overwriting. Rows written before Humble's redesign are matched to the new library's rows. |
 | `--membership-only MONTH` | With `--browser-claim`, only this month (`may-2025`). |
 | `--expiring-within DAYS` | List unrevealed keys whose reveal deadline is within DAYS days. Default 30; `0` turns it off. |
