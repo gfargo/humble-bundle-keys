@@ -127,7 +127,12 @@ jobs:
           # The image mounts and the app inside it runs.
           hdiutil attach "pkg/$base.dmg" -mountpoint /tmp/hbk -nobrowse
           "/tmp/hbk/Humble Bundle Keys.app/Contents/MacOS/humble-bundle-keys" --self-test
-          hdiutil detach /tmp/hbk
+          # macOS can hold the volume for a moment after the app exits.
+          for try in 1 2 3 4 5; do
+            hdiutil detach /tmp/hbk && break
+            [ "$try" = 5 ] && hdiutil detach -force /tmp/hbk
+            sleep 3
+          done
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
